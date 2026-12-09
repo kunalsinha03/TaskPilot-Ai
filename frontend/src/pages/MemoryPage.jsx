@@ -105,11 +105,12 @@ export default function MemoryPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div role="group" aria-label="Memory category filters" className="flex flex-wrap gap-2">
             {CATEGORIES.map((item) => (
               <button
                 key={item.value || 'all'}
                 type="button"
+                aria-pressed={category === item.value}
                 onClick={() => setCategory(item.value)}
                 className={`px-3 py-1.5 rounded-md text-xs border transition-colors ${
                   category === item.value

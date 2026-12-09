@@ -36,7 +36,7 @@ from memory.memory_store import CreateMemoryRequest, MemoryCategory, MemoryRecor
 from memory.oauth_store import OAuthTokenStore
 from memory.settings_store import AgentSettingsModel, SettingsStore
 from memory.store import TaskStore
-from security import require_api_token
+from security import redact_secrets, require_api_token
 from tools.registry import ToolExecutionError, ToolRegistry
 
 router = APIRouter(prefix="/api", tags=["system"])
@@ -151,7 +151,10 @@ async def google_oauth_callback(
             resp.raise_for_status()
             oauth_store.save_google_tokens(resp.json())
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"OAuth token exchange failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"OAuth token exchange failed: {redact_secrets(str(exc))}",
+        ) from exc
 
     return RedirectResponse(url=f"{frontend_origin}/tools?oauth=connected")
 

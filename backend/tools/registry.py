@@ -2,12 +2,12 @@
 
 import importlib.util
 import re
-import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
 import httpx
 
+from agent.gemini_client import GeminiCallError, generate_with_gemini_retry
 from agent.schemas import ConnectionStatus, ToolDescriptor, ToolTestResult
 from config import Settings, get_settings
 from memory.oauth_store import OAuthTokenStore
@@ -50,9 +50,6 @@ def _execute_gemini_reasoning(
             retryable=False,
         )
 
-    from google import genai
-    from google.genai import types
-
     prompt = str(tool_input.get("prompt") or tool_input.get("query") or "").strip()
     if not prompt:
         raise ToolExecutionError("Missing 'prompt' for gemini_reasoning tool.", retryable=False)
@@ -61,39 +58,16 @@ def _execute_gemini_reasoning(
     model_name = runtime_cfg.gemini_model if runtime_cfg else settings.gemini_model
     temperature = runtime_cfg.temperature if runtime_cfg else 0.2
 
-    client = genai.Client(api_key=settings.gemini_api_key)
-    candidates = [model_name] + [
-        m for m in ("gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash") if m != model_name
-    ]
-    last_exc: Optional[Exception] = None
-
-    for candidate in candidates:
-        for attempt in range(2):
-            try:
-                response = client.models.generate_content(
-                    model=candidate,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(temperature=temperature),
-                )
-                text = (response.text or "").strip()
-                if text:
-                    return {"model": candidate, "content": text}
-            except Exception as exc:
-                last_exc = exc
-                msg = str(exc).upper()
-                if "404" in msg or "NOT_FOUND" in msg:
-                    break
-                if any(k in msg for k in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")):
-                    if attempt == 0:
-                        time.sleep(0.8)
-                        continue
-                    break
-                raise ToolExecutionError(f"Gemini error ({candidate}): {exc}", retryable=False) from exc
-
-    raise ToolExecutionError(
-        f"Gemini temporarily unavailable across models: {last_exc}",
-        retryable=True,
-    )
+    try:
+        used_model, text = generate_with_gemini_retry(
+            api_key=settings.gemini_api_key,
+            primary_model=model_name,
+            prompt=prompt,
+            temperature=temperature,
+        )
+        return {"model": used_model, "content": text}
+    except GeminiCallError as exc:
+        raise ToolExecutionError(str(exc), retryable=exc.retryable) from exc
 
 
 def _probe_gemini(settings: Settings, settings_store: Optional[SettingsStore] = None) -> Dict[str, Any]:

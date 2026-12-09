@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from pydantic import BaseModel, Field
 
+from agent.gemini_client import GeminiCallError, generate_with_gemini_retry
+
 from agent.schemas import (
     ExecutionStep,
     StepStatus,
@@ -391,45 +393,15 @@ class GeminiPlanner:
         response_schema: Any,
         temperature: float,
     ) -> str:
-        """Call Gemini with retry + fallback across models on transient 503/429 spikes."""
-        from google import genai
-        from google.genai import types
-
-        candidates = [primary_model]
-        for fallback in ("gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash"):
-            if fallback not in candidates:
-                candidates.append(fallback)
-
-        client = genai.Client(api_key=self._settings.gemini_api_key)
-        last_exc: Optional[Exception] = None
-
-        for model_idx, candidate in enumerate(candidates):
-            for attempt in range(2):
-                try:
-                    response = client.models.generate_content(
-                        model=candidate,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(
-                            response_mime_type="application/json",
-                            response_schema=response_schema,
-                            temperature=temperature,
-                        ),
-                    )
-                    text = (response.text or "").strip()
-                    if text:
-                        return text
-                except Exception as exc:
-                    last_exc = exc
-                    msg = str(exc).upper()
-                    is_transient = "503" in msg or "UNAVAILABLE" in msg or "429" in msg or "RESOURCE_EXHAUSTED" in msg
-                    is_not_found = "404" in msg or "NOT_FOUND" in msg
-                    if is_not_found:
-                        break
-                    if is_transient and attempt == 0:
-                        time.sleep(0.8)
-                        continue
-                    if is_transient and model_idx < len(candidates) - 1:
-                        break
-                    raise PlannerError(f"Gemini error ({candidate}): {exc}") from exc
-
-        raise PlannerError(f"Gemini temporarily unavailable across fallback models: {last_exc}")
+        """Call Gemini via shared retry/fallback client and wrap errors as PlannerError."""
+        try:
+            _model, text = generate_with_gemini_retry(
+                api_key=self._settings.gemini_api_key,
+                primary_model=primary_model,
+                prompt=prompt,
+                temperature=temperature,
+                response_schema=response_schema,
+            )
+            return text
+        except GeminiCallError as exc:
+            raise PlannerError(str(exc)) from exc

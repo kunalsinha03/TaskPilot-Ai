@@ -88,6 +88,7 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={saving}
+            aria-live="polite"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#FF805C] text-[#111111] text-sm font-medium hover:bg-[#FFAA80] disabled:opacity-50 transition-colors"
           >
             {savedNotice ? <Check size={15} /> : <Save size={15} />}

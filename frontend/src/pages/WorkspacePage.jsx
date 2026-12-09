@@ -7,11 +7,12 @@ import {
   Play,
   ShieldAlert,
   Square,
-  Terminal,
   XCircle,
 } from 'lucide-react';
+import ActivityLogsPanel from '../components/ActivityLogsPanel';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
+import StepBreakdownCard from '../components/StepBreakdownCard';
 import { approveTaskStep, cancelTask, clarifyTask, createTask, fetchTask } from '../services/api';
 
 const SUGGESTED_PROMPTS = [
@@ -266,7 +267,7 @@ export default function WorkspacePage() {
             />
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-2">
+              <div role="group" aria-label="Task priority" className="flex items-center gap-2">
                 <span className="text-xs text-[#A6A29D]">Priority:</span>
                 {['low', 'normal', 'high'].map((level) => (
                   <button
@@ -331,68 +332,7 @@ export default function WorkspacePage() {
             </div>
           )}
 
-          {task?.plan && (
-            <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#343434]">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.15em] text-[#A6A29D]">
-                    Task Breakdown
-                  </p>
-                  <h3 className="mt-1 text-base font-medium text-[#F5F3EF]">
-                    {task.plan.objective_summary}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded text-[11px] font-mono bg-[#191919] border border-[#343434] text-[#A6A29D]">
-                    {task.plan.complexity}
-                  </span>
-                  <StatusBadge status={task.status} />
-                </div>
-              </div>
-
-              <div className="mt-4 space-y-3">
-                {task.plan.steps.map((step, index) => (
-                  <div
-                    key={step.id}
-                    className="p-4 rounded-md bg-[#191919] border border-[#343434]"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-xs font-mono text-[#FF805C]">
-                          0{index + 1}
-                        </span>
-                        <span className="text-sm font-medium text-[#F5F3EF]">
-                          {step.title}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {step.attempts > 1 && (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#FFAA80]/15 border border-[#FFAA80]/40 text-[#FFAA80]">
-                            Attempt {step.attempts}/3
-                          </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#202020] border border-[#343434] text-[#FFAA80]">
-                          {step.tool_name}
-                        </span>
-                        <StatusBadge status={step.status} />
-                      </div>
-                    </div>
-                    <p className="mt-1.5 text-xs text-[#A6A29D]">{step.description}</p>
-                    {step.error && (
-                      <p className="mt-2 text-xs text-red-400 font-mono">{step.error}</p>
-                    )}
-                    {step.output && (
-                      <pre className="mt-3 p-3 rounded bg-[#111111] border border-[#343434] text-xs text-[#F5F3EF]/90 font-mono overflow-x-auto max-h-40">
-                        {typeof step.output === 'string'
-                          ? step.output
-                          : JSON.stringify(step.output, null, 2)}
-                      </pre>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <StepBreakdownCard plan={task?.plan} taskStatus={task?.status} />
 
           {task?.final_output && (
             <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
@@ -407,7 +347,10 @@ export default function WorkspacePage() {
         </div>
 
         <div className="space-y-6">
-          <div className="bg-[#202020] border border-[#343434] rounded-lg p-6 space-y-4">
+          <div
+            aria-live="polite"
+            className="bg-[#202020] border border-[#343434] rounded-lg p-6 space-y-4"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-xs uppercase tracking-[0.15em] text-[#A6A29D]">
                 Agent Status
@@ -475,45 +418,7 @@ export default function WorkspacePage() {
             </div>
           </div>
 
-          <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
-            <div className="flex items-center gap-2 mb-3">
-              <Terminal size={14} className="text-[#FF805C]" />
-              <h3 className="text-xs uppercase tracking-[0.15em] text-[#A6A29D]">
-                Activity Logs
-              </h3>
-            </div>
-            {task?.logs?.length ? (
-              <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                {task.logs.map((entry, idx) => (
-                  <div
-                    key={`${entry.timestamp}-${idx}`}
-                    className="text-xs border-l-2 border-[#343434] pl-3 py-0.5"
-                  >
-                    <p className="font-mono text-[10px] text-[#A6A29D]">
-                      {entry.stage}
-                    </p>
-                    <p
-                      className={`mt-0.5 ${
-                        entry.level === 'error'
-                          ? 'text-red-400'
-                          : entry.level === 'warning'
-                          ? 'text-[#FFAA80]'
-                          : entry.level === 'success'
-                          ? 'text-[#79C99E]'
-                          : 'text-[#F5F3EF]'
-                      }`}
-                    >
-                      {entry.message}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-[#A6A29D]">
-                Execution logs will stream here when a task is started.
-              </p>
-            )}
-          </div>
+          <ActivityLogsPanel logs={task?.logs} />
         </div>
       </div>
     </div>
