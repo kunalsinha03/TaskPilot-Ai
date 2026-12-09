@@ -2,6 +2,7 @@
 
 import importlib.util
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
@@ -61,15 +62,38 @@ def _execute_gemini_reasoning(
     temperature = runtime_cfg.temperature if runtime_cfg else 0.2
 
     client = genai.Client(api_key=settings.gemini_api_key)
-    response = client.models.generate_content(
-        model=model_name,
-        contents=prompt,
-        config=types.GenerateContentConfig(temperature=temperature),
+    candidates = [model_name] + [
+        m for m in ("gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash") if m != model_name
+    ]
+    last_exc: Optional[Exception] = None
+
+    for candidate in candidates:
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=candidate,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(temperature=temperature),
+                )
+                text = (response.text or "").strip()
+                if text:
+                    return {"model": candidate, "content": text}
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc).upper()
+                if "404" in msg or "NOT_FOUND" in msg:
+                    break
+                if any(k in msg for k in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")):
+                    if attempt == 0:
+                        time.sleep(0.8)
+                        continue
+                    break
+                raise ToolExecutionError(f"Gemini error ({candidate}): {exc}", retryable=False) from exc
+
+    raise ToolExecutionError(
+        f"Gemini temporarily unavailable across models: {last_exc}",
+        retryable=True,
     )
-    text = (response.text or "").strip()
-    if not text:
-        raise ToolExecutionError("Gemini returned an empty response.", retryable=True)
-    return {"model": model_name, "content": text}
 
 
 def _probe_gemini(settings: Settings, settings_store: Optional[SettingsStore] = None) -> Dict[str, Any]:

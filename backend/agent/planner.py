@@ -189,20 +189,12 @@ class GeminiPlanner:
         if use_ollama:
             raw_text = self._plan_with_ollama(prompt, target_ollama, temperature)
         else:
-            from google import genai
-            from google.genai import types
-
-            client = genai.Client(api_key=self._settings.gemini_api_key)
-            response = client.models.generate_content(
-                model=model_name or self._settings.gemini_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=_PlannedTaskSchema,
-                    temperature=temperature,
-                ),
+            raw_text = self._call_gemini_with_retry(
+                primary_model=model_name or self._settings.gemini_model,
+                prompt=prompt,
+                response_schema=_PlannedTaskSchema,
+                temperature=temperature,
             )
-            raw_text = (response.text or "").strip()
         if not raw_text:
             raise PlannerError("Gemini returned an empty planning response.")
 
@@ -343,9 +335,6 @@ class GeminiPlanner:
 
         if self._settings.gemini_api_key:
             try:
-                from google import genai
-                from google.genai import types
-
                 prompt = (
                     "You are TaskPilot AI's verification engine.\n"
                     "Verify whether the executed steps satisfy the user's objective based strictly on the observed step outputs.\n"
@@ -353,17 +342,12 @@ class GeminiPlanner:
                     f"Objective: {objective}\n"
                     f"Executed Steps: {json.dumps(step_payload, default=str)}"
                 )
-                client = genai.Client(api_key=self._settings.gemini_api_key)
-                response = client.models.generate_content(
-                    model=self._settings.gemini_model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=_VerificationSchema,
-                        temperature=0.1,
-                    ),
+                raw = self._call_gemini_with_retry(
+                    primary_model=self._settings.gemini_model,
+                    prompt=prompt,
+                    response_schema=_VerificationSchema,
+                    temperature=0.1,
                 )
-                raw = (response.text or "").strip()
                 if raw:
                     parsed = _VerificationSchema.model_validate_json(raw)
                     return (
@@ -399,3 +383,53 @@ class GeminiPlanner:
             ),
             "\n".join(output_sections).strip(),
         )
+
+    def _call_gemini_with_retry(
+        self,
+        primary_model: str,
+        prompt: str,
+        response_schema: Any,
+        temperature: float,
+    ) -> str:
+        """Call Gemini with retry + fallback across models on transient 503/429 spikes."""
+        from google import genai
+        from google.genai import types
+
+        candidates = [primary_model]
+        for fallback in ("gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash"):
+            if fallback not in candidates:
+                candidates.append(fallback)
+
+        client = genai.Client(api_key=self._settings.gemini_api_key)
+        last_exc: Optional[Exception] = None
+
+        for model_idx, candidate in enumerate(candidates):
+            for attempt in range(2):
+                try:
+                    response = client.models.generate_content(
+                        model=candidate,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=response_schema,
+                            temperature=temperature,
+                        ),
+                    )
+                    text = (response.text or "").strip()
+                    if text:
+                        return text
+                except Exception as exc:
+                    last_exc = exc
+                    msg = str(exc).upper()
+                    is_transient = "503" in msg or "UNAVAILABLE" in msg or "429" in msg or "RESOURCE_EXHAUSTED" in msg
+                    is_not_found = "404" in msg or "NOT_FOUND" in msg
+                    if is_not_found:
+                        break
+                    if is_transient and attempt == 0:
+                        time.sleep(0.8)
+                        continue
+                    if is_transient and model_idx < len(candidates) - 1:
+                        break
+                    raise PlannerError(f"Gemini error ({candidate}): {exc}") from exc
+
+        raise PlannerError(f"Gemini temporarily unavailable across fallback models: {last_exc}")
