@@ -179,8 +179,13 @@ async def create_task(
     runner: AutonomousAgentRunner = Depends(get_agent_runner),
 ) -> TaskRecord:
     """Create a task from a natural-language objective and launch autonomous execution."""
+    cleaned_objective = payload.objective.strip()
+    existing = store.find_active_duplicate(cleaned_objective)
+    if existing:
+        return existing
+
     record = TaskRecord(
-        objective=payload.objective.strip(),
+        objective=cleaned_objective,
         priority=payload.priority,
         status=TaskStatus.PENDING,
         current_stage=PipelineStage.USER_INPUT,

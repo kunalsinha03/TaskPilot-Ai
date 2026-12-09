@@ -366,6 +366,11 @@ export default function WorkspacePage() {
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
+                        {step.attempts > 1 && (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#FFAA80]/15 border border-[#FFAA80]/40 text-[#FFAA80]">
+                            Attempt {step.attempts}/3
+                          </span>
+                        )}
                         <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#202020] border border-[#343434] text-[#FFAA80]">
                           {step.tool_name}
                         </span>
@@ -415,6 +420,11 @@ export default function WorkspacePage() {
               <p className="mt-1 text-sm font-medium text-[#F5F3EF]">
                 {task?.current_stage || 'Awaiting Objective'}
               </p>
+              {task?.duration_ms && (
+                <p className="mt-1 text-xs font-mono text-[#A6A29D]">
+                  Execution time: {(task.duration_ms / 1000).toFixed(2)}s
+                </p>
+              )}
             </div>
 
             {task?.plan && (
@@ -449,6 +459,13 @@ export default function WorkspacePage() {
                     </span>
                   </div>
                   <p className="text-xs text-[#A6A29D]">{task.verification.summary}</p>
+                  {task.verification.evidence?.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-[11px] font-mono text-[#79C99E] list-disc list-inside">
+                      {task.verification.evidence.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ) : (
                 <p className="mt-1 text-sm text-[#F5F3EF] font-mono">

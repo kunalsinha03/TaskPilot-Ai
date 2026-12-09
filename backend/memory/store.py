@@ -1,7 +1,7 @@
-"""Thread-safe persistent store for tasks, logs, and execution analytics."""
+"""SQLite-backed thread-safe persistent store for tasks, logs, and execution analytics."""
 
 import json
-import os
+import sqlite3
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -11,62 +11,131 @@ from security import redact_secrets
 
 
 class TaskStore:
-    """Stores TaskRecord objects with optional JSON file persistence."""
+    """Stores TaskRecord objects in SQLite (with optional :memory: mode for unit tests)."""
 
     def __init__(self, storage_path: Optional[Path] = None):
         self._lock = threading.RLock()
-        self._tasks: Dict[str, TaskRecord] = {}
         self._storage_path = storage_path
         if self._storage_path is not None:
-            self._load()
+            self._storage_path.parent.mkdir(parents=True, exist_ok=True)
+            db_target = str(self._storage_path.with_suffix(".db"))
+        else:
+            db_target = ":memory:"
 
-    def _load(self) -> None:
+        self._conn = sqlite3.connect(db_target, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._init_schema()
+        self._migrate_legacy_json()
+
+    def _init_schema(self) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id TEXT PRIMARY KEY,
+                    objective TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks (created_at DESC)"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status)"
+            )
+            self._conn.commit()
+
+    def _migrate_legacy_json(self) -> None:
         if not self._storage_path or not self._storage_path.exists():
             return
         try:
+            count = self._conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+            if count > 0:
+                return
             raw = json.loads(self._storage_path.read_text(encoding="utf-8"))
             for item in raw:
                 record = TaskRecord.model_validate(item)
-                self._tasks[record.id] = record
+                self._upsert(record)
         except Exception:
-            # Do not crash startup if an incomplete file is present
             pass
 
-    def _save(self) -> None:
-        if not self._storage_path:
-            return
-        self._storage_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = [task.model_dump(mode="json") for task in self._tasks.values()]
-        tmp_path = self._storage_path.with_suffix(".tmp")
-        tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        os.replace(tmp_path, self._storage_path)
+    def _upsert(self, task: TaskRecord) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO tasks (id, objective, status, created_at, updated_at, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                objective = excluded.objective,
+                status = excluded.status,
+                updated_at = excluded.updated_at,
+                payload_json = excluded.payload_json
+            """,
+            (
+                task.id,
+                task.objective,
+                task.status.value,
+                task.created_at,
+                task.updated_at,
+                task.model_dump_json(),
+            ),
+        )
+        self._conn.commit()
 
     def create(self, task: TaskRecord) -> TaskRecord:
         with self._lock:
-            self._tasks[task.id] = task
-            self._save()
+            self._upsert(task)
             return task.model_copy(deep=True)
 
     def get(self, task_id: str) -> Optional[TaskRecord]:
         with self._lock:
-            task = self._tasks.get(task_id)
-            return task.model_copy(deep=True) if task else None
+            row = self._conn.execute(
+                "SELECT payload_json FROM tasks WHERE id = ?",
+                (task_id,),
+            ).fetchone()
+            if not row:
+                return None
+            return TaskRecord.model_validate_json(row["payload_json"])
+
+    def find_active_duplicate(self, objective: str) -> Optional[TaskRecord]:
+        """Return an active task with the exact same normalized objective, if one exists."""
+        needle = objective.strip().lower()
+        active_statuses = {
+            TaskStatus.PENDING.value,
+            TaskStatus.PLANNING.value,
+            TaskStatus.EXECUTING.value,
+            TaskStatus.VERIFYING.value,
+            TaskStatus.AWAITING_APPROVAL.value,
+            TaskStatus.AWAITING_CLARIFICATION.value,
+        }
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT payload_json FROM tasks WHERE status IN (?, ?, ?, ?, ?, ?) ORDER BY created_at DESC",
+                tuple(active_statuses),
+            ).fetchall()
+            for row in rows:
+                record = TaskRecord.model_validate_json(row["payload_json"])
+                if record.objective.strip().lower() == needle:
+                    return record
+            return None
 
     def update(self, task: TaskRecord) -> TaskRecord:
         with self._lock:
             task.updated_at = utc_now_iso()
-            self._tasks[task.id] = task
-            self._save()
+            self._upsert(task)
             return task.model_copy(deep=True)
 
     def append_log(self, task_id: str, stage: str, message: str, level: str = "info") -> None:
         with self._lock:
-            task = self._tasks.get(task_id)
+            task = self.get(task_id)
             if not task:
                 return
             task.logs.append(LogEntry(stage=stage, level=level, message=redact_secrets(message)))
             task.updated_at = utc_now_iso()
-            self._save()
+            self._upsert(task)
 
     def list_tasks(
         self,
@@ -74,9 +143,17 @@ class TaskStore:
         search: Optional[str] = None,
     ) -> List[TaskRecord]:
         with self._lock:
-            items = list(self._tasks.values())
             if status is not None:
-                items = [t for t in items if t.status == status]
+                rows = self._conn.execute(
+                    "SELECT payload_json FROM tasks WHERE status = ? ORDER BY created_at DESC",
+                    (status.value,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT payload_json FROM tasks ORDER BY created_at DESC"
+                ).fetchall()
+
+            items = [TaskRecord.model_validate_json(r["payload_json"]) for r in rows]
             if search:
                 needle = search.lower().strip()
                 items = [
@@ -85,12 +162,11 @@ class TaskStore:
                     if needle in t.objective.lower()
                     or (t.plan and needle in t.plan.intent.lower())
                 ]
-            items.sort(key=lambda t: t.created_at, reverse=True)
-            return [t.model_copy(deep=True) for t in items]
+            return items
 
     def get_analytics(self) -> Dict:
         with self._lock:
-            tasks = list(self._tasks.values())
+            tasks = self.list_tasks()
             total = len(tasks)
             completed = sum(1 for t in tasks if t.status == TaskStatus.COMPLETED)
             failed = sum(1 for t in tasks if t.status == TaskStatus.FAILED)
@@ -102,6 +178,7 @@ class TaskStore:
                 in {
                     TaskStatus.PENDING,
                     TaskStatus.PLANNING,
+                    TaskStatus.AWAITING_CLARIFICATION,
                     TaskStatus.AWAITING_APPROVAL,
                     TaskStatus.EXECUTING,
                     TaskStatus.VERIFYING,

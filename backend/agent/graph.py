@@ -304,6 +304,8 @@ class AutonomousAgentRunner:
         self._store.update(task)
 
         resolved_input = self._build_step_input(step, task.plan.steps)
+        seen_errors: set[str] = set()
+        max_attempts = min(3, step.max_retries + 1)
 
         while True:
             current_task = self._store.get(task_id)
@@ -316,7 +318,7 @@ class AutonomousAgentRunner:
             self._store.append_log(
                 task_id,
                 PipelineStage.TOOL_EXECUTION.value,
-                f"Running '{step.title}' with '{step.tool_name}' (attempt {step.attempts}/{step.max_retries + 1}).",
+                f"Running '{step.title}' with '{step.tool_name}' (attempt {step.attempts}/{max_attempts}).",
             )
             try:
                 result = self._registry.execute(step.tool_name, resolved_input)
@@ -332,29 +334,47 @@ class AutonomousAgentRunner:
                 )
                 break
             except ToolExecutionError as exc:
-                step.error = str(exc)
-                if exc.retryable and step.attempts <= step.max_retries:
+                err_msg = redact_secrets(str(exc))
+                step.error = err_msg
+                can_attempt_more = step.attempts < max_attempts
+
+                if can_attempt_more and exc.retryable:
                     self._store.append_log(
                         task_id,
                         PipelineStage.TOOL_EXECUTION.value,
-                        f"Retryable error on '{step.title}': {exc}. Retrying...",
+                        f"Retryable error on '{step.title}': {err_msg}. Retrying...",
                         level="warning",
                     )
                     time.sleep(0.2)
                     continue
+
+                if can_attempt_more and err_msg not in seen_errors:
+                    seen_errors.add(err_msg)
+                    recovered_input = self._planner.suggest_recovery(step, err_msg, task.objective)
+                    if recovered_input is not None and recovered_input != resolved_input:
+                        resolved_input = recovered_input
+                        step.tool_input = recovered_input
+                        self._store.update(task)
+                        self._store.append_log(
+                            task_id,
+                            PipelineStage.TOOL_EXECUTION.value,
+                            f"Applying corrective recovery for '{step.title}' after error: {err_msg}",
+                            level="warning",
+                        )
+                        continue
 
                 step.status = StepStatus.FAILED
                 self._store.update(task)
                 self._store.append_log(
                     task_id,
                     PipelineStage.TOOL_EXECUTION.value,
-                    f"Step '{step.title}' failed: {exc}",
+                    f"Step '{step.title}' failed: {err_msg}",
                     level="error",
                 )
                 break
             except Exception as exc:
                 step.status = StepStatus.FAILED
-                step.error = f"Unexpected tool failure: {exc}"
+                step.error = redact_secrets(f"Unexpected tool failure: {exc}")
                 self._store.update(task)
                 self._store.append_log(
                     task_id,

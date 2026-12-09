@@ -212,3 +212,109 @@ def test_deployment_configs_valid():
     reqs = (root / "requirements.txt").read_text(encoding="utf-8")
     assert "-r " not in reqs
     assert "fastapi" in reqs
+
+
+def test_irrelevant_memory_filtered_out():
+    from memory.memory_store import MemoryCategory, MemoryRecord, MemoryStore
+
+    mem_store = MemoryStore(storage_path=None)
+    mem_store.create(
+        MemoryRecord(
+            title="Cooking Recipe Preference",
+            content="Prefer spicy pasta recipes with basil.",
+            category=MemoryCategory.PREFERENCE,
+            tags=["cooking", "pasta"],
+        )
+    )
+    results = mem_store.search_relevant("Build a Python calculator and run unit tests")
+    assert results == []
+
+
+def test_duplicate_active_task_deduplicated():
+    from agent.schemas import TaskRecord
+
+    store = TaskStore(storage_path=None)
+    existing = store.create(
+        TaskRecord(objective="Analyze quarterly metrics", status=TaskStatus.EXECUTING)
+    )
+    dup = store.find_active_duplicate("  analyze quarterly metrics  ")
+    assert dup is not None
+    assert dup.id == existing.id
+
+
+def test_autonomous_recovery_corrects_missing_prompt():
+    store = TaskStore(storage_path=None)
+    registry = ToolRegistry(settings=Settings())
+    registry.register_custom(
+        RegisteredTool_or := __import__("tools.registry", fromlist=["RegisteredTool"]).RegisteredTool(
+            name="gemini_reasoning",
+            display_name="Reasoning",
+            category="Test",
+            description="Test",
+            requires_approval=False,
+            env_vars=[],
+            has_credentials=lambda _s: True,
+            handler=lambda inp, _s: (
+                (_ for _ in ()).throw(ToolExecutionError("Missing 'prompt' for gemini_reasoning tool.", retryable=False))
+                if not inp.get("prompt")
+                else {"content": f"Recovered: {inp['prompt']}"}
+            ),
+        )
+    )
+
+    class MissingPromptPlanner(GeminiPlanner):
+        def __init__(self):
+            super().__init__(settings=Settings(gemini_api_key=""))
+
+        def create_plan(self, objective, priority, available_tools, **_kwargs):
+            return TaskPlan(
+                intent="recover",
+                objective_summary="Test recovery",
+                complexity="simple",
+                selected_tools=["gemini_reasoning"],
+                steps=[
+                    ExecutionStep(
+                        id="step-1",
+                        title="Synthesize summary",
+                        description="Generate concise summary.",
+                        tool_name="gemini_reasoning",
+                        tool_input={},
+                    )
+                ],
+            )
+
+    runner = AutonomousAgentRunner(store=store, registry=registry, planner=MissingPromptPlanner())
+    task = store.create(__import__("agent.schemas", fromlist=["TaskRecord"]).TaskRecord(objective="Summarize architecture"))
+    finished = runner.run_task(task.id)
+    assert finished.status == TaskStatus.COMPLETED
+    assert finished.plan.steps[0].attempts == 2
+    assert "Recovered:" in finished.plan.steps[0].output["content"]
+
+
+def test_verification_evidence_recorded_for_coding_workflow():
+    store = TaskStore(storage_path=None)
+    registry = ToolRegistry(settings=Settings())
+    runner = AutonomousAgentRunner(store=store, registry=registry, planner=MultiStepCodingPlanner())
+    task = store.create(__import__("agent.schemas", fromlist=["TaskRecord"]).TaskRecord(objective="Build Python calculator and verify"))
+    finished = runner.run_task(task.id)
+    assert finished.status == TaskStatus.COMPLETED
+    assert any("workspace_file:" in e for e in finished.verification.evidence)
+    assert any("python_exec: exit=0 passed=True" in e for e in finished.verification.evidence)
+
+
+def test_sqlite_persistence_across_instances(tmp_path):
+    from memory.memory_store import MemoryCategory, MemoryRecord, MemoryStore
+    from agent.schemas import TaskRecord
+
+    task_db_path = tmp_path / "tasks.json"
+    mem_db_path = tmp_path / "memories.json"
+
+    s1 = TaskStore(storage_path=task_db_path)
+    t = s1.create(TaskRecord(objective="Persist in SQLite"))
+    s2 = TaskStore(storage_path=task_db_path)
+    assert s2.get(t.id) is not None
+
+    m1 = MemoryStore(storage_path=mem_db_path)
+    m = m1.create(MemoryRecord(title="SQLite Memory", content="Persisted cleanly", category=MemoryCategory.FACT))
+    m2 = MemoryStore(storage_path=mem_db_path)
+    assert any(item.id == m.id for item in m2.list_memories())

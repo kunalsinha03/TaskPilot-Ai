@@ -88,6 +88,7 @@ class VerificationResult(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     summary: str
     issues: List[str] = Field(default_factory=list)
+    evidence: List[str] = Field(default_factory=list)
 
 
 class TaskRecord(BaseModel):
@@ -153,6 +154,7 @@ class ToolDescriptor(BaseModel):
     description: str
     requires_approval: bool
     enabled: bool = True
+    available: bool = True
     configured: bool
     connection_status: ConnectionStatus = ConnectionStatus.MISSING_CREDENTIALS
     status_message: str = ""

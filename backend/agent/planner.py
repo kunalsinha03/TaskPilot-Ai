@@ -1,6 +1,7 @@
 """Gemini-powered task understanding, structured planning, and result verification."""
 
 import json
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -55,6 +56,7 @@ class GeminiPlanner:
 
     def __init__(self, settings: Optional[Settings] = None):
         self._settings = settings or get_settings()
+        self._ollama_cache: Dict[str, Tuple[float, bool]] = {}
 
     @staticmethod
     def check_ambiguity(objective: str) -> Optional[str]:
@@ -70,20 +72,31 @@ class GeminiPlanner:
         return None
 
     def is_ollama_available(self, model_name: Optional[str] = None) -> bool:
-        """Check whether local Ollama is reachable with the configured model."""
+        """Check whether local Ollama is reachable with the configured model (cached 30s)."""
         base_url = self._settings.ollama_base_url.strip().rstrip("/")
         if not base_url:
             return False
         target_model = model_name or self._settings.ollama_model
+        cache_key = f"{base_url}|{target_model}"
+        now = time.monotonic()
+        cached = self._ollama_cache.get(cache_key)
+        if cached and (now - cached[0]) < 30.0:
+            return cached[1]
+
+        available = False
         try:
             with httpx.Client(timeout=1.5) as client:
                 resp = client.get(f"{base_url}/api/tags")
-                if resp.status_code != 200:
-                    return False
-                models = [m.get("name", "") for m in resp.json().get("models", [])]
-                return any(m == target_model or m.startswith(f"{target_model}:") for m in models)
+                if resp.status_code == 200:
+                    models = [m.get("name", "") for m in resp.json().get("models", [])]
+                    available = any(
+                        m == target_model or m.startswith(f"{target_model}:") for m in models
+                    )
         except Exception:
-            return False
+            available = False
+
+        self._ollama_cache[cache_key] = (now, available)
+        return available
 
     def _plan_with_ollama(self, prompt: str, model_name: str, temperature: float) -> str:
         base_url = self._settings.ollama_base_url.strip().rstrip("/")
@@ -133,7 +146,9 @@ class GeminiPlanner:
                 "GEMINI_API_KEY is not configured and local Ollama is unavailable. Add GEMINI_API_KEY to .env or start Ollama."
             )
 
-        enabled_tools = [t for t in available_tools if t.enabled]
+        enabled_tools = [t for t in available_tools if t.enabled and t.available]
+        if not enabled_tools:
+            enabled_tools = [t for t in available_tools if t.enabled]
         tool_catalog = [
             {
                 "name": t.name,
@@ -227,6 +242,58 @@ class GeminiPlanner:
             steps=validated_steps,
         )
 
+    def suggest_recovery(
+        self,
+        step: ExecutionStep,
+        error_message: str,
+        objective: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Analyze a step failure and generate a corrective tool_input when possible."""
+        err_lower = (error_message or "").lower()
+        updated = dict(step.tool_input)
+
+        if step.tool_name == "github" and "owner/name" in err_lower:
+            repo = str(updated.get("repo") or "").strip().strip("/")
+            if "github.com/" in repo:
+                parts = repo.split("github.com/", 1)[1].split("/")
+                if len(parts) >= 2:
+                    updated["repo"] = f"{parts[0]}/{parts[1]}"
+                    return updated
+
+        if step.tool_name == "gemini_reasoning" and "missing 'prompt'" in err_lower:
+            updated["prompt"] = f"{step.description}\nObjective: {objective}"
+            return updated
+
+        if step.tool_name == "web_search" and "missing 'query'" in err_lower:
+            updated["query"] = step.title or objective[:120]
+            return updated
+
+        return None
+
+    @staticmethod
+    def _collect_evidence(completed_steps: List[ExecutionStep]) -> List[str]:
+        evidence: List[str] = []
+        for s in completed_steps:
+            out = s.output
+            if isinstance(out, dict):
+                if s.tool_name == "workspace_file" and "path" in out:
+                    evidence.append(f"workspace_file: {out.get('action')} '{out.get('path')}' ({out.get('bytes', 0)} bytes)")
+                elif s.tool_name == "python_exec":
+                    evidence.append(f"python_exec: exit={out.get('returncode')} passed={out.get('passed')}")
+                elif s.tool_name == "web_search":
+                    evidence.append(f"web_search: {len(out.get('results', []))} live results for '{out.get('query')}'")
+                elif s.tool_name == "local_db":
+                    evidence.append(f"local_db: {out.get('action')} completed")
+                elif s.tool_name == "git_ops":
+                    evidence.append(f"git_ops: {out.get('action')} inspected")
+                elif s.tool_name == "gemini_reasoning":
+                    evidence.append(f"gemini_reasoning: generated {len(str(out.get('content', '')))} chars")
+                else:
+                    evidence.append(f"{s.tool_name}: step '{s.title}' completed")
+            else:
+                evidence.append(f"{s.tool_name}: step '{s.title}' completed")
+        return evidence
+
     def verify_and_summarize(
         self,
         objective: str,
@@ -234,6 +301,7 @@ class GeminiPlanner:
     ) -> Tuple[VerificationResult, str]:
         completed_steps = [s for s in plan.steps if s.status == StepStatus.COMPLETED]
         incomplete_steps = [s for s in plan.steps if s.status != StepStatus.COMPLETED]
+        evidence = self._collect_evidence(completed_steps)
 
         if incomplete_steps:
             issues = [
@@ -257,6 +325,7 @@ class GeminiPlanner:
                     confidence=0.25,
                     summary=summary,
                     issues=issues,
+                    evidence=evidence,
                 ),
                 "\n".join(output_lines),
             )
@@ -303,11 +372,11 @@ class GeminiPlanner:
                             confidence=parsed.confidence,
                             summary=parsed.summary,
                             issues=parsed.issues,
+                            evidence=evidence,
                         ),
                         parsed.final_output,
                     )
             except Exception:
-                # Fall back to factual aggregation of actual step outputs below
                 pass
 
         summary = f"All {len(completed_steps)} planned steps completed and verified."
@@ -326,6 +395,7 @@ class GeminiPlanner:
                 confidence=0.9,
                 summary=summary,
                 issues=[],
+                evidence=evidence,
             ),
             "\n".join(output_sections).strip(),
         )

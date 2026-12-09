@@ -468,6 +468,7 @@ class ToolRegistry:
                 else t.requires_approval
             )
             conn_status, ok, status_msg, checked_at = self._derive_status(t)
+            is_available = t.has_credentials(self._settings)
             descriptors.append(
                 ToolDescriptor(
                     name=t.name,
@@ -476,6 +477,7 @@ class ToolRegistry:
                     description=t.description,
                     requires_approval=requires_approval,
                     enabled=enabled,
+                    available=is_available,
                     configured=ok,
                     connection_status=conn_status,
                     status_message=status_msg,

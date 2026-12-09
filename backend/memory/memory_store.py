@@ -1,11 +1,11 @@
-"""Persistent AI memory store for task context, user preferences, and execution summaries."""
+"""SQLite-backed AI memory store with relevance filtering and optional Supabase sync."""
 
 import json
-import os
+import sqlite3
 import threading
 from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 from uuid import uuid4
 
 import httpx
@@ -48,7 +48,7 @@ class CreateMemoryRequest(BaseModel):
 
 
 class MemoryStore:
-    """Thread-safe memory repository with local JSON persistence and optional Supabase sync."""
+    """Thread-safe SQLite memory repository with relevance thresholding."""
 
     def __init__(
         self,
@@ -56,31 +56,67 @@ class MemoryStore:
         settings: Optional[Settings] = None,
     ):
         self._lock = threading.RLock()
-        self._memories: Dict[str, MemoryRecord] = {}
         self._storage_path = storage_path
         self._settings = settings
         if self._storage_path is not None:
-            self._load()
+            self._storage_path.parent.mkdir(parents=True, exist_ok=True)
+            db_target = str(self._storage_path.with_suffix(".db"))
+        else:
+            db_target = ":memory:"
 
-    def _load(self) -> None:
+        self._conn = sqlite3.connect(db_target, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._init_schema()
+        self._migrate_legacy_json()
+
+    def _init_schema(self) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS memories (
+                    id TEXT PRIMARY KEY,
+                    category TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_memories_category ON memories (category)"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_memories_created ON memories (created_at DESC)"
+            )
+            self._conn.commit()
+
+    def _migrate_legacy_json(self) -> None:
         if not self._storage_path or not self._storage_path.exists():
             return
         try:
+            count = self._conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+            if count > 0:
+                return
             raw = json.loads(self._storage_path.read_text(encoding="utf-8"))
             for item in raw:
                 record = MemoryRecord.model_validate(item)
-                self._memories[record.id] = record
+                self._insert(record)
         except Exception:
             pass
 
-    def _save(self) -> None:
-        if not self._storage_path:
-            return
-        self._storage_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = [m.model_dump(mode="json") for m in self._memories.values()]
-        tmp_path = self._storage_path.with_suffix(".tmp")
-        tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        os.replace(tmp_path, self._storage_path)
+    def _insert(self, record: MemoryRecord) -> None:
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO memories (id, category, created_at, payload_json)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                record.id,
+                record.category.value,
+                record.created_at,
+                record.model_dump_json(),
+            ),
+        )
+        self._conn.commit()
 
     def _sync_supabase_insert(self, record: MemoryRecord) -> None:
         if not self._settings:
@@ -102,23 +138,19 @@ class MemoryStore:
                     json=record.model_dump(mode="json"),
                 )
         except Exception:
-            # Local persistence remains authoritative if remote sync fails
             pass
 
     def create(self, record: MemoryRecord) -> MemoryRecord:
         with self._lock:
-            self._memories[record.id] = record
-            self._save()
+            self._insert(record)
             self._sync_supabase_insert(record)
             return record.model_copy(deep=True)
 
     def delete(self, memory_id: str) -> bool:
         with self._lock:
-            if memory_id not in self._memories:
-                return False
-            del self._memories[memory_id]
-            self._save()
-            return True
+            cur = self._conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
 
     def list_memories(
         self,
@@ -126,9 +158,17 @@ class MemoryStore:
         search: Optional[str] = None,
     ) -> List[MemoryRecord]:
         with self._lock:
-            items = list(self._memories.values())
             if category is not None:
-                items = [m for m in items if m.category == category]
+                rows = self._conn.execute(
+                    "SELECT payload_json FROM memories WHERE category = ? ORDER BY created_at DESC",
+                    (category.value,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT payload_json FROM memories ORDER BY created_at DESC"
+                ).fetchall()
+
+            items = [MemoryRecord.model_validate_json(r["payload_json"]) for r in rows]
             if search:
                 needle = search.lower().strip()
                 items = [
@@ -138,25 +178,33 @@ class MemoryStore:
                     or needle in m.content.lower()
                     or any(needle in t.lower() for t in m.tags)
                 ]
-            items.sort(key=lambda m: m.created_at, reverse=True)
-            return [m.model_copy(deep=True) for m in items]
+            return items
 
-    def search_relevant(self, objective: str, limit: int = 5) -> List[MemoryRecord]:
-        """Retrieve relevant saved preferences and prior context using keyword overlap."""
+    def search_relevant(self, objective: str, limit: int = 5, min_overlap: int = 1) -> List[MemoryRecord]:
+        """Retrieve relevant memories strictly requiring keyword/tag overlap (prevents irrelevant pollution)."""
+        stop_words = {"the", "and", "for", "with", "this", "that", "from", "into", "about", "your"}
+        tokens = {
+            tok.strip(".,!?;:\"'()[]{}").lower()
+            for tok in objective.split()
+            if len(tok.strip(".,!?;:\"'()[]{}")) > 2
+        } - stop_words
+
+        if not tokens:
+            return []
+
         with self._lock:
-            tokens = {
-                tok.strip(".,!?;:\"'()[]{}").lower()
-                for tok in objective.split()
-                if len(tok.strip(".,!?;:\"'()[]{}")) > 2
-            }
+            rows = self._conn.execute(
+                "SELECT payload_json FROM memories ORDER BY created_at DESC"
+            ).fetchall()
+
             scored = []
-            for mem in self._memories.values():
+            for r in rows:
+                mem = MemoryRecord.model_validate_json(r["payload_json"])
                 haystack = f"{mem.title} {mem.content} {' '.join(mem.tags)}".lower()
-                score = sum(1 for tok in tokens if tok in haystack)
-                if mem.category == MemoryCategory.PREFERENCE:
-                    score += 1
-                if score > 0:
-                    scored.append((score, mem.created_at, mem))
+                overlap = sum(1 for tok in tokens if tok in haystack)
+                if overlap >= min_overlap:
+                    rank = overlap + (0.5 if mem.category == MemoryCategory.PREFERENCE else 0.0)
+                    scored.append((rank, mem.created_at, mem))
 
             scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
             return [item[2].model_copy(deep=True) for item in scored[:limit]]
