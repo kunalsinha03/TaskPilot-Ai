@@ -91,13 +91,13 @@ export default function SettingsPage() {
             aria-live="polite"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#FF805C] text-[#111111] text-sm font-medium hover:bg-[#FFAA80] disabled:opacity-50 transition-colors"
           >
-            {savedNotice ? <Check size={15} /> : <Save size={15} />}
+            {savedNotice ? <Check size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
             {saving ? 'Saving...' : savedNotice ? 'Saved' : 'Save Settings'}
           </button>
         }
       />
 
-      {error && <p className="mb-4 text-sm text-[#FF805C]">{error}</p>}
+      {error && <p role="alert" className="mb-4 text-sm text-[#FF805C]">{error}</p>}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-[#202020] border border-[#343434] rounded-lg p-6 space-y-4">
@@ -195,7 +195,7 @@ export default function SettingsPage() {
             Human Approval & Notifications
           </h3>
 
-          <label className="flex items-center justify-between gap-4 p-3 rounded-md bg-[#191919] border border-[#343434] cursor-pointer">
+          <label htmlFor="settings-require-approval" className="flex items-center justify-between gap-4 p-3 rounded-md bg-[#191919] border border-[#343434] cursor-pointer">
             <div>
               <p className="text-sm text-[#F5F3EF]">Require Approval for External Writes</p>
               <p className="text-xs text-[#A6A29D]">
@@ -203,6 +203,7 @@ export default function SettingsPage() {
               </p>
             </div>
             <input
+              id="settings-require-approval"
               type="checkbox"
               checked={settings.require_approval_for_external_writes}
               onChange={(e) =>
@@ -215,9 +216,10 @@ export default function SettingsPage() {
             />
           </label>
 
-          <label className="flex items-center justify-between gap-4 p-3 rounded-md bg-[#191919] border border-[#343434] cursor-pointer">
+          <label htmlFor="settings-notify-complete" className="flex items-center justify-between gap-4 p-3 rounded-md bg-[#191919] border border-[#343434] cursor-pointer">
             <span className="text-sm text-[#F5F3EF]">Notify on Task Completion</span>
             <input
+              id="settings-notify-complete"
               type="checkbox"
               checked={settings.notify_on_completion}
               onChange={(e) =>
@@ -227,9 +229,10 @@ export default function SettingsPage() {
             />
           </label>
 
-          <label className="flex items-center justify-between gap-4 p-3 rounded-md bg-[#191919] border border-[#343434] cursor-pointer">
+          <label htmlFor="settings-notify-approval" className="flex items-center justify-between gap-4 p-3 rounded-md bg-[#191919] border border-[#343434] cursor-pointer">
             <span className="text-sm text-[#F5F3EF]">Notify When Approval Needed</span>
             <input
+              id="settings-notify-approval"
               type="checkbox"
               checked={settings.notify_on_approval_needed}
               onChange={(e) =>
@@ -248,9 +251,11 @@ export default function SettingsPage() {
           <div className="space-y-2.5">
             {tools.map((tool) => {
               const enabled = !settings.disabled_tools?.[tool.name];
+              const checkboxId = `tool-perm-${tool.name}`;
               return (
                 <label
                   key={tool.name}
+                  htmlFor={checkboxId}
                   className="flex items-center justify-between p-3 rounded-md bg-[#191919] border border-[#343434] cursor-pointer"
                 >
                   <div>
@@ -258,6 +263,7 @@ export default function SettingsPage() {
                     <p className="text-xs font-mono text-[#A6A29D]">{tool.name}</p>
                   </div>
                   <input
+                    id={checkboxId}
                     type="checkbox"
                     checked={enabled}
                     onChange={() => toggleToolEnabled(tool.name)}

@@ -35,3 +35,19 @@ test('Frontend api.js never references secret backend env keys', () => {
   assert.ok(!apiSource.includes('GITHUB_TOKEN'));
   assert.ok(!apiSource.includes('GOOGLE_CLIENT_SECRET'));
 });
+
+test('CSS enforces high-visibility keyboard focus outlines', () => {
+  const css = fs.readFileSync(path.join(FRONTEND_DIR, 'src/styles/index.css'), 'utf8');
+  assert.ok(css.includes(':focus-visible'));
+  assert.ok(css.includes('#FF805C'));
+});
+
+test('Interactive inputs and controls include accessible labels', () => {
+  const history = fs.readFileSync(path.join(FRONTEND_DIR, 'src/pages/HistoryPage.jsx'), 'utf8');
+  const memory = fs.readFileSync(path.join(FRONTEND_DIR, 'src/pages/MemoryPage.jsx'), 'utf8');
+  const settings = fs.readFileSync(path.join(FRONTEND_DIR, 'src/pages/SettingsPage.jsx'), 'utf8');
+  assert.ok(history.includes('aria-label="Search task history"'));
+  assert.ok(history.includes('aria-label="Filter tasks by status"'));
+  assert.ok(memory.includes('aria-pressed={category === item.value}'));
+  assert.ok(settings.includes('htmlFor="settings-require-approval"'));
+});

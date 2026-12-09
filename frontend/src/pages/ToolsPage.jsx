@@ -12,6 +12,7 @@ const STATUS_COLORS = {
 
 export default function ToolsPage() {
   const [tools, setTools] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [testingMap, setTestingMap] = useState({});
   const [error, setError] = useState(null);
 
@@ -22,6 +23,8 @@ export default function ToolsPage() {
       setError(null);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -69,6 +72,12 @@ export default function ToolsPage() {
         </div>
       )}
 
+      {loading && (
+        <p aria-busy="true" className="text-sm text-[#A6A29D] mb-4">
+          Loading tool registry...
+        </p>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {tools.map((tool) => {
           const isTesting = Boolean(testingMap[tool.name]);
@@ -92,7 +101,7 @@ export default function ToolsPage() {
                   </p>
                   {tool.requires_approval && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-[#FF805C]/15 text-[#FF805C] border border-[#FF805C]/40">
-                      <Shield size={10} />
+                      <Shield size={10} aria-hidden="true" />
                       Approval
                     </span>
                   )}
@@ -113,7 +122,7 @@ export default function ToolsPage() {
               </div>
 
               <div className="mt-5 pt-4 border-t border-[#343434] space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div aria-live="polite" className="flex items-center justify-between gap-2">
                   <span className={`text-xs font-mono ${statusColor}`}>
                     {statusLabel}
                   </span>
@@ -129,7 +138,7 @@ export default function ToolsPage() {
                     onClick={() => handleTest(tool.name)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#191919] border border-[#343434] text-xs text-[#F5F3EF] hover:border-[#FF805C] disabled:opacity-50 transition-colors"
                   >
-                    <RefreshCw size={12} className={isTesting ? 'animate-spin' : ''} />
+                    <RefreshCw size={12} aria-hidden="true" className={isTesting ? 'animate-spin' : ''} />
                     {isTesting ? 'Testing...' : 'Test Connection'}
                   </button>
 
@@ -139,7 +148,7 @@ export default function ToolsPage() {
                       onClick={handleGoogleOAuth}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#FF805C] text-[#111111] text-xs font-medium hover:bg-[#FFAA80] transition-colors"
                     >
-                      <ExternalLink size={12} />
+                      <ExternalLink size={12} aria-hidden="true" />
                       Connect Google OAuth
                     </button>
                   )}

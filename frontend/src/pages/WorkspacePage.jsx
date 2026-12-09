@@ -197,7 +197,7 @@ export default function WorkspacePage() {
               value={clarificationAnswer}
               onChange={(e) => setClarificationAnswer(e.target.value)}
               placeholder="Provide details so the agent can continue..."
-              className="flex-1 rounded-md bg-[#191919] border border-[#343434] px-3.5 py-2 text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+              className="flex-1 rounded-md bg-[#191919] border border-[#343434] px-3.5 py-2 text-sm text-[#F5F3EF] placeholder-[#A6A29D] focus:outline-none focus:border-[#FF805C]"
             />
             <button
               type="submit"
@@ -263,7 +263,7 @@ export default function WorkspacePage() {
               value={objective}
               onChange={(e) => setObjective(e.target.value)}
               placeholder="Describe what you want accomplished..."
-              className="w-full rounded-md bg-[#191919] border border-[#343434] px-4 py-3 text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+              className="w-full rounded-md bg-[#191919] border border-[#343434] px-4 py-3 text-sm text-[#F5F3EF] placeholder-[#A6A29D] focus:outline-none focus:border-[#FF805C]"
             />
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-4">

@@ -8,19 +8,18 @@ from fastapi.testclient import TestClient
 
 from agent.graph import AutonomousAgentRunner
 from agent.planner import GeminiPlanner
-from agent.schemas import ExecutionStep, TaskPlan, TaskStatus
+from agent.schemas import ExecutionStep, TaskPlan, TaskRecord, TaskStatus
 from api.dependencies import (
     get_agent_runner,
-    get_settings_store,
     get_task_store,
     get_tool_registry,
 )
 from config import ROOT_DIR, Settings, get_settings
 from main import app
-from memory.settings_store import SettingsStore
+from memory.memory_store import MemoryCategory, MemoryRecord, MemoryStore
 from memory.store import TaskStore
 from security import SlidingWindowRateLimiter, redact_secrets
-from tools.registry import ToolExecutionError, ToolRegistry
+from tools.registry import RegisteredTool, ToolExecutionError, ToolRegistry
 
 
 class MultiStepCodingPlanner(GeminiPlanner):
@@ -215,8 +214,6 @@ def test_deployment_configs_valid():
 
 
 def test_irrelevant_memory_filtered_out():
-    from memory.memory_store import MemoryCategory, MemoryRecord, MemoryStore
-
     mem_store = MemoryStore(storage_path=None)
     mem_store.create(
         MemoryRecord(
@@ -231,8 +228,6 @@ def test_irrelevant_memory_filtered_out():
 
 
 def test_duplicate_active_task_deduplicated():
-    from agent.schemas import TaskRecord
-
     store = TaskStore(storage_path=None)
     existing = store.create(
         TaskRecord(objective="Analyze quarterly metrics", status=TaskStatus.EXECUTING)
@@ -245,8 +240,14 @@ def test_duplicate_active_task_deduplicated():
 def test_autonomous_recovery_corrects_missing_prompt():
     store = TaskStore(storage_path=None)
     registry = ToolRegistry(settings=Settings())
+
+    def _mock_reasoning(inp, _settings):
+        if not inp.get("prompt"):
+            raise ToolExecutionError("Missing 'prompt' for gemini_reasoning tool.", retryable=False)
+        return {"content": f"Recovered: {inp['prompt']}"}
+
     registry.register_custom(
-        RegisteredTool_or := __import__("tools.registry", fromlist=["RegisteredTool"]).RegisteredTool(
+        RegisteredTool(
             name="gemini_reasoning",
             display_name="Reasoning",
             category="Test",
@@ -254,11 +255,7 @@ def test_autonomous_recovery_corrects_missing_prompt():
             requires_approval=False,
             env_vars=[],
             has_credentials=lambda _s: True,
-            handler=lambda inp, _s: (
-                (_ for _ in ()).throw(ToolExecutionError("Missing 'prompt' for gemini_reasoning tool.", retryable=False))
-                if not inp.get("prompt")
-                else {"content": f"Recovered: {inp['prompt']}"}
-            ),
+            handler=_mock_reasoning,
         )
     )
 
@@ -284,7 +281,7 @@ def test_autonomous_recovery_corrects_missing_prompt():
             )
 
     runner = AutonomousAgentRunner(store=store, registry=registry, planner=MissingPromptPlanner())
-    task = store.create(__import__("agent.schemas", fromlist=["TaskRecord"]).TaskRecord(objective="Summarize architecture"))
+    task = store.create(TaskRecord(objective="Summarize architecture"))
     finished = runner.run_task(task.id)
     assert finished.status == TaskStatus.COMPLETED
     assert finished.plan.steps[0].attempts == 2
@@ -295,7 +292,7 @@ def test_verification_evidence_recorded_for_coding_workflow():
     store = TaskStore(storage_path=None)
     registry = ToolRegistry(settings=Settings())
     runner = AutonomousAgentRunner(store=store, registry=registry, planner=MultiStepCodingPlanner())
-    task = store.create(__import__("agent.schemas", fromlist=["TaskRecord"]).TaskRecord(objective="Build Python calculator and verify"))
+    task = store.create(TaskRecord(objective="Build Python calculator and verify"))
     finished = runner.run_task(task.id)
     assert finished.status == TaskStatus.COMPLETED
     assert any("workspace_file:" in e for e in finished.verification.evidence)
@@ -303,9 +300,6 @@ def test_verification_evidence_recorded_for_coding_workflow():
 
 
 def test_sqlite_persistence_across_instances(tmp_path):
-    from memory.memory_store import MemoryCategory, MemoryRecord, MemoryStore
-    from agent.schemas import TaskRecord
-
     task_db_path = tmp_path / "tasks.json"
     mem_db_path = tmp_path / "memories.json"
 

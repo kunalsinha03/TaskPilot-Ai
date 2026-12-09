@@ -100,7 +100,7 @@ export default function MemoryPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search saved memories and tags..."
-                className="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#202020] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+                className="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#202020] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D] focus:outline-none focus:border-[#FF805C]"
               />
             </div>
           </div>
@@ -215,7 +215,7 @@ export default function MemoryPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Weekly Brief Formatting"
-              className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+              className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D] focus:outline-none focus:border-[#FF805C]"
             />
           </div>
 
@@ -227,7 +227,7 @@ export default function MemoryPage() {
               value={content}
               onChange={(e) => setContent(e.target.value)}
               placeholder="Always summarize repository reports in 3 concise bullet points..."
-              className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+              className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D] focus:outline-none focus:border-[#FF805C]"
             />
           </div>
 
@@ -241,7 +241,7 @@ export default function MemoryPage() {
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="brief, github, formatting"
-              className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+              className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D] focus:outline-none focus:border-[#FF805C]"
             />
           </div>
 

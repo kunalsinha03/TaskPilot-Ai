@@ -291,10 +291,7 @@ class AutonomousAgentRunner:
         task_id = state["task_id"]
         step_id = state.get("next_step_id")
         task = self._store.get(task_id)
-        if not task or not task.plan or not step_id:
-            return {"done": True}
-
-        if task.status == TaskStatus.CANCELLED:
+        if not task or not task.plan or not step_id or task.status == TaskStatus.CANCELLED:
             return {"done": True}
 
         step = next((s for s in task.plan.steps if s.id == step_id), None)
@@ -306,20 +303,25 @@ class AutonomousAgentRunner:
         step.status = StepStatus.RUNNING
         self._store.update(task)
 
+        cancelled = self._run_step_with_recovery(task, step)
+        return {"done": True} if cancelled else {"next_step_id": None}
+
+    def _run_step_with_recovery(self, task: TaskRecord, step: ExecutionStep) -> bool:
+        """Execute step up to 3 attempts with transient retry and corrective recovery. Returns True if cancelled."""
         resolved_input = self._build_step_input(step, task.plan.steps)
         seen_errors: set[str] = set()
         max_attempts = min(3, step.max_retries + 1)
 
         while True:
-            current_task = self._store.get(task_id)
-            if current_task and current_task.status == TaskStatus.CANCELLED:
+            latest = self._store.get(task.id)
+            if latest and latest.status == TaskStatus.CANCELLED:
                 step.status = StepStatus.SKIPPED
-                self._store.update(current_task)
-                return {"done": True}
+                self._store.update(latest)
+                return True
 
             step.attempts += 1
             self._store.append_log(
-                task_id,
+                task.id,
                 PipelineStage.TOOL_EXECUTION.value,
                 f"Running '{step.title}' with '{step.tool_name}' (attempt {step.attempts}/{max_attempts}).",
             )
@@ -330,64 +332,79 @@ class AutonomousAgentRunner:
                 step.error = None
                 self._store.update(task)
                 self._store.append_log(
-                    task_id,
+                    task.id,
                     PipelineStage.TOOL_EXECUTION.value,
                     f"Completed step '{step.title}'.",
                     level="success",
                 )
-                break
+                return False
             except ToolExecutionError as exc:
-                err_msg = redact_secrets(str(exc))
-                step.error = err_msg
-                can_attempt_more = step.attempts < max_attempts
-
-                if can_attempt_more and exc.retryable:
-                    self._store.append_log(
-                        task_id,
-                        PipelineStage.TOOL_EXECUTION.value,
-                        f"Retryable error on '{step.title}': {err_msg}. Retrying...",
-                        level="warning",
-                    )
-                    time.sleep(0.2)
-                    continue
-
-                if can_attempt_more and err_msg not in seen_errors:
-                    seen_errors.add(err_msg)
-                    recovered_input = self._planner.suggest_recovery(step, err_msg, task.objective)
-                    if recovered_input is not None and recovered_input != resolved_input:
-                        resolved_input = recovered_input
-                        step.tool_input = recovered_input
-                        self._store.update(task)
-                        self._store.append_log(
-                            task_id,
-                            PipelineStage.TOOL_EXECUTION.value,
-                            f"Applying corrective recovery for '{step.title}' after error: {err_msg}",
-                            level="warning",
-                        )
-                        continue
-
-                step.status = StepStatus.FAILED
-                self._store.update(task)
-                self._store.append_log(
-                    task_id,
-                    PipelineStage.TOOL_EXECUTION.value,
-                    f"Step '{step.title}' failed: {err_msg}",
-                    level="error",
+                recovered_input = self._try_recover_step(
+                    task, step, exc, resolved_input, seen_errors, max_attempts
                 )
-                break
+                if recovered_input is not None:
+                    resolved_input = recovered_input
+                    continue
+                return False
             except Exception as exc:
                 step.status = StepStatus.FAILED
                 step.error = redact_secrets(f"Unexpected tool failure: {exc}")
                 self._store.update(task)
                 self._store.append_log(
-                    task_id,
+                    task.id,
                     PipelineStage.TOOL_EXECUTION.value,
                     step.error,
                     level="error",
                 )
-                break
+                return False
 
-        return {"next_step_id": None}
+    def _try_recover_step(
+        self,
+        task: TaskRecord,
+        step: ExecutionStep,
+        exc: ToolExecutionError,
+        resolved_input: Dict[str, Any],
+        seen_errors: set[str],
+        max_attempts: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Attempt transient retry or corrective input recovery; return new input or None if terminal."""
+        err_msg = redact_secrets(str(exc))
+        step.error = err_msg
+        can_attempt_more = step.attempts < max_attempts
+
+        if can_attempt_more and exc.retryable:
+            self._store.append_log(
+                task.id,
+                PipelineStage.TOOL_EXECUTION.value,
+                f"Retryable error on '{step.title}': {err_msg}. Retrying...",
+                level="warning",
+            )
+            time.sleep(0.2)
+            return resolved_input
+
+        if can_attempt_more and err_msg not in seen_errors:
+            seen_errors.add(err_msg)
+            recovered = self._planner.suggest_recovery(step, err_msg, task.objective)
+            if recovered is not None and recovered != resolved_input:
+                step.tool_input = recovered
+                self._store.update(task)
+                self._store.append_log(
+                    task.id,
+                    PipelineStage.TOOL_EXECUTION.value,
+                    f"Applying corrective recovery for '{step.title}' after error: {err_msg}",
+                    level="warning",
+                )
+                return recovered
+
+        step.status = StepStatus.FAILED
+        self._store.update(task)
+        self._store.append_log(
+            task.id,
+            PipelineStage.TOOL_EXECUTION.value,
+            f"Step '{step.title}' failed: {err_msg}",
+            level="error",
+        )
+        return None
 
     def _build_step_input(
         self,

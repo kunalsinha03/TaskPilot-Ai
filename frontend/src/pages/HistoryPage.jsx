@@ -55,7 +55,7 @@ export default function HistoryPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search objectives or intent..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#202020] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+            className="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#202020] border border-[#343434] text-sm text-[#F5F3EF] placeholder-[#A6A29D] focus:outline-none focus:border-[#FF805C]"
           />
         </div>
         <select
