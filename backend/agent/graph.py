@@ -17,6 +17,7 @@ from agent.schemas import (
 from memory.memory_store import MemoryCategory, MemoryRecord, MemoryStore
 from memory.settings_store import SettingsStore
 from memory.store import TaskStore
+from security import detect_prompt_injection, redact_secrets
 from tools.registry import ToolExecutionError, ToolRegistry
 
 
@@ -112,6 +113,34 @@ class AutonomousAgentRunner:
         task.status = TaskStatus.PLANNING
         task.current_stage = PipelineStage.UNDERSTANDING
         self._store.update(task)
+
+        effective_objective = task.objective
+        if task.clarification_answer:
+            effective_objective = f"{task.objective}\n\nUser clarification: {task.clarification_answer}"
+
+        injection_reason = detect_prompt_injection(effective_objective)
+        if injection_reason:
+            task.status = TaskStatus.FAILED
+            task.error = injection_reason
+            task.final_output = injection_reason
+            self._store.update(task)
+            self._store.append_log(task_id, PipelineStage.UNDERSTANDING.value, injection_reason, level="error")
+            return {"done": True}
+
+        if not task.clarification_answer:
+            clarification = self._planner.check_ambiguity(task.objective)
+            if clarification:
+                task.status = TaskStatus.AWAITING_CLARIFICATION
+                task.clarification_question = clarification
+                self._store.update(task)
+                self._store.append_log(
+                    task_id,
+                    PipelineStage.UNDERSTANDING.value,
+                    f"Clarification requested: {clarification}",
+                    level="warning",
+                )
+                return {"done": True}
+
         self._store.append_log(
             task_id,
             PipelineStage.UNDERSTANDING.value,
@@ -122,7 +151,7 @@ class AutonomousAgentRunner:
             descriptors = self._registry.list_descriptors()
             memory_context = []
             if self._memory_store:
-                memories = self._memory_store.search_relevant(task.objective, limit=5)
+                memories = self._memory_store.search_relevant(effective_objective, limit=5)
                 if memories:
                     memory_context = [
                         {"title": m.title, "category": m.category.value, "content": m.content}
@@ -139,12 +168,14 @@ class AutonomousAgentRunner:
             self._store.update(task)
 
             plan = self._planner.create_plan(
-                objective=task.objective,
+                objective=effective_objective,
                 priority=task.priority.value,
                 available_tools=descriptors,
                 memory_context=memory_context or None,
                 model_name=runtime_settings.gemini_model if runtime_settings else None,
                 temperature=runtime_settings.temperature if runtime_settings else 0.2,
+                ai_provider=runtime_settings.ai_provider if runtime_settings else None,
+                ollama_model=runtime_settings.ollama_model if runtime_settings else None,
             )
 
             if runtime_settings:
@@ -161,18 +192,20 @@ class AutonomousAgentRunner:
             )
             return {"done": False}
         except PlannerError as exc:
+            safe_err = redact_secrets(str(exc))
             task.status = TaskStatus.FAILED
-            task.error = str(exc)
-            task.final_output = f"Execution halted during planning: {exc}"
+            task.error = safe_err
+            task.final_output = f"Execution halted during planning: {safe_err}"
             self._store.update(task)
-            self._store.append_log(task_id, PipelineStage.PLANNING.value, str(exc), level="error")
+            self._store.append_log(task_id, PipelineStage.PLANNING.value, safe_err, level="error")
             return {"done": True}
         except Exception as exc:
+            safe_err = redact_secrets(f"Unexpected planning error: {exc}")
             task.status = TaskStatus.FAILED
-            task.error = f"Unexpected planning error: {exc}"
-            task.final_output = task.error
+            task.error = safe_err
+            task.final_output = safe_err
             self._store.update(task)
-            self._store.append_log(task_id, PipelineStage.PLANNING.value, task.error, level="error")
+            self._store.append_log(task_id, PipelineStage.PLANNING.value, safe_err, level="error")
             return {"done": True}
 
     def _route_after_plan(self, state: AgentGraphState) -> str:

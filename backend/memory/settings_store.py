@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 
 
 class AgentSettingsModel(BaseModel):
+    ai_provider: str = "auto"
+    ollama_model: str = "qwen3:4b"
     gemini_model: str = "gemini-3.5-flash-lite"
     temperature: float = Field(default=0.2, ge=0.0, le=1.0)
     max_retries: int = Field(default=2, ge=0, le=5)

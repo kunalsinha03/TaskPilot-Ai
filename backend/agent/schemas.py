@@ -22,6 +22,7 @@ class TaskPriority(str, Enum):
 class TaskStatus(str, Enum):
     PENDING = "pending"
     PLANNING = "planning"
+    AWAITING_CLARIFICATION = "awaiting_clarification"
     AWAITING_APPROVAL = "awaiting_approval"
     EXECUTING = "executing"
     VERIFYING = "verifying"
@@ -99,6 +100,8 @@ class TaskRecord(BaseModel):
     logs: List[LogEntry] = Field(default_factory=list)
     verification: Optional[VerificationResult] = None
     final_output: Optional[str] = None
+    clarification_question: Optional[str] = None
+    clarification_answer: Optional[str] = None
     pending_approval_step_id: Optional[str] = None
     error: Optional[str] = None
     created_at: str = Field(default_factory=utc_now_iso)
@@ -122,6 +125,18 @@ class CreateTaskRequest(BaseModel):
 class ApprovalDecisionRequest(BaseModel):
     approved: bool
     note: Optional[str] = Field(default=None, max_length=500)
+
+
+class ClarificationRequest(BaseModel):
+    answer: str = Field(..., min_length=2, max_length=2000)
+
+    @field_validator("answer")
+    @classmethod
+    def validate_answer(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Clarification answer must contain at least 2 characters.")
+        return cleaned
 
 
 class ConnectionStatus(str, Enum):

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from agent.schemas import LogEntry, TaskRecord, TaskStatus, utc_now_iso
+from security import redact_secrets
 
 
 class TaskStore:
@@ -63,7 +64,7 @@ class TaskStore:
             task = self._tasks.get(task_id)
             if not task:
                 return
-            task.logs.append(LogEntry(stage=stage, level=level, message=message))
+            task.logs.append(LogEntry(stage=stage, level=level, message=redact_secrets(message)))
             task.updated_at = utc_now_iso()
             self._save()
 

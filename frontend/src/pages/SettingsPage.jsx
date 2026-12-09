@@ -102,6 +102,36 @@ export default function SettingsPage() {
         <div className="bg-[#202020] border border-[#343434] rounded-lg p-6 space-y-4">
           <h3 className="text-sm font-medium text-[#F5F3EF]">AI Model Configuration</h3>
 
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="settings-ai-provider" className="block text-xs text-[#A6A29D] mb-1.5">AI Provider</label>
+              <select
+                id="settings-ai-provider"
+                value={settings.ai_provider || 'auto'}
+                onChange={(e) =>
+                  setSettings({ ...settings, ai_provider: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] focus:outline-none focus:border-[#FF805C]"
+              >
+                <option value="auto">Auto (Ollama local / Gemini)</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="ollama">Local Ollama</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="settings-ollama-model" className="block text-xs text-[#A6A29D] mb-1.5">Ollama Model</label>
+              <input
+                id="settings-ollama-model"
+                type="text"
+                value={settings.ollama_model || 'qwen3:4b'}
+                onChange={(e) =>
+                  setSettings({ ...settings, ollama_model: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] focus:outline-none focus:border-[#FF805C]"
+              />
+            </div>
+          </div>
+
           <div>
             <label htmlFor="settings-gemini-model" className="block text-xs text-[#A6A29D] mb-1.5">Gemini Model</label>
             <select

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
+  HelpCircle,
   Play,
   ShieldAlert,
   Square,
@@ -11,7 +12,7 @@ import {
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
-import { approveTaskStep, cancelTask, createTask, fetchTask } from '../services/api';
+import { approveTaskStep, cancelTask, clarifyTask, createTask, fetchTask } from '../services/api';
 
 const SUGGESTED_PROMPTS = [
   'Inspect the FastAPI repository fastmcp or fastapi/fastapi on GitHub and summarize its metrics.',
@@ -26,6 +27,7 @@ export default function WorkspacePage() {
   const [objective, setObjective] = useState('');
   const [priority, setPriority] = useState('normal');
   const [task, setTask] = useState(null);
+  const [clarificationAnswer, setClarificationAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -119,7 +121,27 @@ export default function WorkspacePage() {
     }
   }
 
-  const isActive = task && (ACTIVE_STATUSES.has(task.status) || task.status === 'awaiting_approval');
+  async function handleClarify(e) {
+    e.preventDefault();
+    if (!task || !clarificationAnswer.trim() || actionBusy) return;
+    setActionBusy(true);
+    setError(null);
+    try {
+      const updated = await clarifyTask(task.id, clarificationAnswer.trim());
+      setClarificationAnswer('');
+      setTask(updated);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  const isActive =
+    task &&
+    (ACTIVE_STATUSES.has(task.status) ||
+      task.status === 'awaiting_approval' ||
+      task.status === 'awaiting_clarification');
   const pendingStep =
     task?.status === 'awaiting_approval' && task?.plan?.steps
       ? task.plan.steps.find((s) => s.id === task.pending_approval_step_id)
@@ -151,6 +173,40 @@ export default function WorkspacePage() {
           <AlertTriangle size={16} className="shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
+      )}
+
+      {task?.status === 'awaiting_clarification' && task?.clarification_question && (
+        <form
+          onSubmit={handleClarify}
+          className="mb-6 p-5 rounded-lg bg-[#202020] border border-[#FFAA80] space-y-3"
+        >
+          <div className="flex items-start gap-3">
+            <HelpCircle size={20} className="text-[#FFAA80] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs uppercase tracking-[0.15em] text-[#FFAA80]">
+                Clarification Needed
+              </p>
+              <p className="mt-1 text-sm text-[#F5F3EF]">{task.clarification_question}</p>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              aria-label="Clarification answer"
+              value={clarificationAnswer}
+              onChange={(e) => setClarificationAnswer(e.target.value)}
+              placeholder="Provide details so the agent can continue..."
+              className="flex-1 rounded-md bg-[#191919] border border-[#343434] px-3.5 py-2 text-sm text-[#F5F3EF] placeholder-[#A6A29D]/60 focus:outline-none focus:border-[#FF805C]"
+            />
+            <button
+              type="submit"
+              disabled={!clarificationAnswer.trim() || actionBusy}
+              className="px-4 py-2 rounded-md bg-[#FF805C] text-[#111111] text-xs font-medium hover:bg-[#FFAA80] disabled:opacity-40"
+            >
+              Submit & Resume
+            </button>
+          </div>
+        </form>
       )}
 
       {pendingStep && (

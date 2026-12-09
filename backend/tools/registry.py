@@ -187,6 +187,16 @@ class ToolRegistry:
             test_google_calendar_connection,
         )
         from tools.search_tool import execute_ddgs_search, test_ddgs_connection
+        from tools.workspace_tools import (
+            execute_git_ops,
+            execute_local_db,
+            execute_python_sandbox,
+            execute_workspace_file,
+            probe_git_ops,
+            probe_local_db,
+            probe_python_sandbox,
+            probe_workspace_file,
+        )
 
         defaults = [
             RegisteredTool(
@@ -255,6 +265,50 @@ class ToolRegistry:
                 handler=_execute_github,
                 probe=_probe_github,
             ),
+            RegisteredTool(
+                name="workspace_file",
+                display_name="Workspace Files",
+                category="Workspace Storage",
+                description="Read, write, list, or delete files strictly inside the sandboxed project workspace.",
+                requires_approval=False,
+                env_vars=[],
+                has_credentials=lambda _s: True,
+                handler=execute_workspace_file,
+                probe=lambda _s: probe_workspace_file(),
+            ),
+            RegisteredTool(
+                name="python_exec",
+                display_name="Python Sandbox",
+                category="Code Execution",
+                description="Execute AST-validated Python scripts inside the isolated workspace with a 10s timeout.",
+                requires_approval=False,
+                env_vars=[],
+                has_credentials=lambda _s: True,
+                handler=execute_python_sandbox,
+                probe=lambda _s: probe_python_sandbox(),
+            ),
+            RegisteredTool(
+                name="local_db",
+                display_name="Local SQLite DB",
+                category="Database",
+                description="Store and query structured workspace records in a parameterized SQLite database.",
+                requires_approval=False,
+                env_vars=[],
+                has_credentials=lambda _s: True,
+                handler=execute_local_db,
+                probe=lambda _s: probe_local_db(),
+            ),
+            RegisteredTool(
+                name="git_ops",
+                display_name="Git Inspector",
+                category="Version Control",
+                description="Read-only Git repository inspection (status, branch, log, diff_stat).",
+                requires_approval=False,
+                env_vars=[],
+                has_credentials=lambda _s: True,
+                handler=execute_git_ops,
+                probe=lambda _s: probe_git_ops(),
+            ),
         ]
         for tool in defaults:
             self._tools[tool.name] = tool
@@ -263,6 +317,14 @@ class ToolRegistry:
         cached = self._last_tests.get(tool.name)
         if cached is not None:
             return cached.connection_status, cached.ok, cached.message, cached.checked_at
+
+        if tool.name in {"workspace_file", "python_exec", "local_db", "git_ops"}:
+            return (
+                ConnectionStatus.PERMISSION_REQUIRED,
+                False,
+                "Local capability ready. Click Test Connection to verify.",
+                None,
+            )
 
         if tool.name == "web_search":
             if not tool.has_credentials(self._settings):
@@ -355,7 +417,7 @@ class ToolRegistry:
             self._last_tests[name] = result
             return result
 
-        if tool.name not in {"browser_automation", "web_search"} and not tool.has_credentials(self._settings):
+        if tool.name not in {"browser_automation", "web_search", "workspace_file", "python_exec", "local_db", "git_ops"} and not tool.has_credentials(self._settings):
             result = ToolTestResult(
                 tool_name=name,
                 connection_status=ConnectionStatus.MISSING_CREDENTIALS,

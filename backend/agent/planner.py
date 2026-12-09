@@ -3,6 +3,7 @@
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
+import httpx
 from pydantic import BaseModel, Field
 
 from agent.schemas import (
@@ -55,6 +56,54 @@ class GeminiPlanner:
     def __init__(self, settings: Optional[Settings] = None):
         self._settings = settings or get_settings()
 
+    @staticmethod
+    def check_ambiguity(objective: str) -> Optional[str]:
+        """Ask a concise clarification question when an objective is too vague to plan safely."""
+        cleaned = (objective or "").strip()
+        words = [w for w in cleaned.split() if len(w) > 1]
+        vague_phrases = {"help", "fix it", "do it", "run task", "test", "hello", "hi", "check this", "do something"}
+        if cleaned.lower() in vague_phrases or len(words) < 2:
+            return (
+                "Your objective is too brief to plan reliably. "
+                "Please specify the exact target, expected output, or files/URLs involved."
+            )
+        return None
+
+    def is_ollama_available(self, model_name: Optional[str] = None) -> bool:
+        """Check whether local Ollama is reachable with the configured model."""
+        base_url = self._settings.ollama_base_url.strip().rstrip("/")
+        if not base_url:
+            return False
+        target_model = model_name or self._settings.ollama_model
+        try:
+            with httpx.Client(timeout=1.5) as client:
+                resp = client.get(f"{base_url}/api/tags")
+                if resp.status_code != 200:
+                    return False
+                models = [m.get("name", "") for m in resp.json().get("models", [])]
+                return any(m == target_model or m.startswith(f"{target_model}:") for m in models)
+        except Exception:
+            return False
+
+    def _plan_with_ollama(self, prompt: str, model_name: str, temperature: float) -> str:
+        base_url = self._settings.ollama_base_url.strip().rstrip("/")
+        try:
+            with httpx.Client(timeout=45.0) as client:
+                resp = client.post(
+                    f"{base_url}/api/chat",
+                    json={
+                        "model": model_name,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "format": _PlannedTaskSchema.model_json_schema(),
+                        "stream": False,
+                        "options": {"temperature": temperature},
+                    },
+                )
+                resp.raise_for_status()
+                return str(resp.json().get("message", {}).get("content", "")).strip()
+        except Exception as exc:
+            raise PlannerError(f"Ollama planning failed ({model_name}): {exc}") from exc
+
     def create_plan(
         self,
         objective: str,
@@ -63,14 +112,26 @@ class GeminiPlanner:
         memory_context: Optional[List[Dict[str, Any]]] = None,
         model_name: Optional[str] = None,
         temperature: float = 0.2,
+        ai_provider: Optional[str] = None,
+        ollama_model: Optional[str] = None,
     ) -> TaskPlan:
-        if not self._settings.gemini_api_key:
-            raise PlannerError(
-                "GEMINI_API_KEY is not configured. Add it to .env to enable Gemini task planning."
-            )
+        provider = (ai_provider or self._settings.ai_provider or "auto").lower()
+        target_ollama = ollama_model or self._settings.ollama_model
 
-        from google import genai
-        from google.genai import types
+        use_ollama = False
+        if provider == "ollama":
+            if not self.is_ollama_available(target_ollama):
+                raise PlannerError(
+                    f"Ollama with model '{target_ollama}' is not reachable at {self._settings.ollama_base_url}."
+                )
+            use_ollama = True
+        elif provider == "auto":
+            use_ollama = self.is_ollama_available(target_ollama)
+
+        if not use_ollama and not self._settings.gemini_api_key:
+            raise PlannerError(
+                "GEMINI_API_KEY is not configured and local Ollama is unavailable. Add GEMINI_API_KEY to .env or start Ollama."
+            )
 
         enabled_tools = [t for t in available_tools if t.enabled]
         tool_catalog = [
@@ -95,10 +156,14 @@ class GeminiPlanner:
             "and assign exactly one allowed tool from the tool catalog to each step.\n"
             "Rules:\n"
             "- Only use tool_name values present in the tool catalog.\n"
-            "- Prefer configured tools when possible; if an unconfigured external tool is strictly required, still plan it accurately.\n"
-            "- For `gemini_reasoning`, put a clear instruction in `tool_input` as `{key: 'prompt', value: '...'}`.\n"
-            "- For `web_search`, put `{key: 'query', value: '...'}`.\n"
-            "- For `github`, put `{key: 'repo', value: 'owner/repo'}`.\n"
+            "- Prefer configured/local tools when possible.\n"
+            "- For `gemini_reasoning`: `{key: 'prompt', value: '...'}`.\n"
+            "- For `web_search`: `{key: 'query', value: '...'}`.\n"
+            "- For `github`: `{key: 'repo', value: 'owner/repo'}`.\n"
+            "- For `workspace_file`: `{key: 'action', value: 'write|read|list'}` plus `path` and `content`.\n"
+            "- For `python_exec`: `{key: 'path', value: 'script.py'}` or `{key: 'code', value: '...'}`.\n"
+            "- For `local_db`: `{key: 'action', value: 'insert|search|list'}` plus `key`/`value` or `query`.\n"
+            "- For `git_ops`: `{key: 'action', value: 'status|branch|log|diff_stat'}`.\n"
             "- Keep step IDs short like step-1, step-2 and specify `depends_on` where a step needs prior outputs.\n\n"
             f"Priority: {priority}\n"
             f"Objective: {objective}\n"
@@ -106,18 +171,23 @@ class GeminiPlanner:
             f"{memory_block}"
         )
 
-        client = genai.Client(api_key=self._settings.gemini_api_key)
-        response = client.models.generate_content(
-            model=model_name or self._settings.gemini_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=_PlannedTaskSchema,
-                temperature=temperature,
-            ),
-        )
+        if use_ollama:
+            raw_text = self._plan_with_ollama(prompt, target_ollama, temperature)
+        else:
+            from google import genai
+            from google.genai import types
 
-        raw_text = (response.text or "").strip()
+            client = genai.Client(api_key=self._settings.gemini_api_key)
+            response = client.models.generate_content(
+                model=model_name or self._settings.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=_PlannedTaskSchema,
+                    temperature=temperature,
+                ),
+            )
+            raw_text = (response.text or "").strip()
         if not raw_text:
             raise PlannerError("Gemini returned an empty planning response.")
 

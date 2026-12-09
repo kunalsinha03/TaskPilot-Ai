@@ -13,6 +13,7 @@ from fastapi.responses import RedirectResponse
 from agent.graph import AutonomousAgentRunner
 from agent.schemas import (
     ApprovalDecisionRequest,
+    ClarificationRequest,
     CreateTaskRequest,
     PipelineStage,
     StepStatus,
@@ -25,6 +26,7 @@ from api.dependencies import (
     get_agent_runner,
     get_memory_store,
     get_oauth_store,
+    get_planner,
     get_settings_store,
     get_task_store,
     get_tool_registry,
@@ -34,6 +36,7 @@ from memory.memory_store import CreateMemoryRequest, MemoryCategory, MemoryRecor
 from memory.oauth_store import OAuthTokenStore
 from memory.settings_store import AgentSettingsModel, SettingsStore
 from memory.store import TaskStore
+from security import require_api_token
 from tools.registry import ToolExecutionError, ToolRegistry
 
 router = APIRouter(prefix="/api", tags=["system"])
@@ -43,6 +46,7 @@ router = APIRouter(prefix="/api", tags=["system"])
 async def health_check() -> dict:
     """Return service status and configured integration readiness."""
     settings = get_settings()
+    ollama_ready = False if os.environ.get("VERCEL") else get_planner().is_ollama_available()
     return {
         "status": "ok",
         "service": settings.app_name,
@@ -50,6 +54,7 @@ async def health_check() -> dict:
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "integrations": {
             "gemini": bool(settings.gemini_api_key),
+            "ollama": ollama_ready,
             "supabase": bool(settings.supabase_url and settings.supabase_anon_key),
             "ddgs": True,
             "github": bool(settings.github_token),
@@ -161,7 +166,12 @@ async def list_tasks(
     return store.list_tasks(status=task_status, search=search)
 
 
-@router.post("/tasks", response_model=TaskRecord, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/tasks",
+    response_model=TaskRecord,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_token)],
+)
 async def create_task(
     payload: CreateTaskRequest,
     background_tasks: BackgroundTasks,
@@ -196,7 +206,38 @@ async def get_task(
     return task
 
 
-@router.post("/tasks/{task_id}/approve", response_model=TaskRecord)
+@router.post("/tasks/{task_id}/clarify", response_model=TaskRecord, dependencies=[Depends(require_api_token)])
+async def clarify_task(
+    task_id: str,
+    payload: ClarificationRequest,
+    background_tasks: BackgroundTasks,
+    store: TaskStore = Depends(get_task_store),
+    runner: AutonomousAgentRunner = Depends(get_agent_runner),
+) -> TaskRecord:
+    """Provide clarification for an ambiguous objective and resume planning."""
+    task = store.get(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail=f"Task '{task_id}' not found.")
+    if task.status != TaskStatus.AWAITING_CLARIFICATION:
+        raise HTTPException(status_code=409, detail="Task is not awaiting clarification.")
+
+    task.clarification_answer = payload.answer.strip()
+    task.status = TaskStatus.PLANNING
+    store.update(task)
+    store.append_log(
+        task.id,
+        PipelineStage.UNDERSTANDING.value,
+        f"Received user clarification: {task.clarification_answer}",
+        level="success",
+    )
+    if os.environ.get("VERCEL"):
+        runner.run_task(task.id)
+    else:
+        background_tasks.add_task(runner.run_task, task.id)
+    return store.get(task.id) or task
+
+
+@router.post("/tasks/{task_id}/approve", response_model=TaskRecord, dependencies=[Depends(require_api_token)])
 async def approve_task_step(
     task_id: str,
     decision: ApprovalDecisionRequest,
@@ -256,7 +297,7 @@ async def approve_task_step(
     return store.get(task.id) or task
 
 
-@router.post("/tasks/{task_id}/cancel", response_model=TaskRecord)
+@router.post("/tasks/{task_id}/cancel", response_model=TaskRecord, dependencies=[Depends(require_api_token)])
 async def cancel_task(
     task_id: str,
     store: TaskStore = Depends(get_task_store),
@@ -298,7 +339,12 @@ async def list_memories(
     return memory_store.list_memories(category=category, search=search)
 
 
-@router.post("/memories", response_model=MemoryRecord, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/memories",
+    response_model=MemoryRecord,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_token)],
+)
 async def create_memory(
     payload: CreateMemoryRequest,
     memory_store: MemoryStore = Depends(get_memory_store),
@@ -313,7 +359,7 @@ async def create_memory(
     return memory_store.create(record)
 
 
-@router.delete("/memories/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/memories/{memory_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_api_token)])
 async def delete_memory(
     memory_id: str,
     memory_store: MemoryStore = Depends(get_memory_store),
@@ -332,7 +378,7 @@ async def get_runtime_settings(
     return settings_store.get()
 
 
-@router.put("/settings", response_model=AgentSettingsModel)
+@router.put("/settings", response_model=AgentSettingsModel, dependencies=[Depends(require_api_token)])
 async def update_runtime_settings(
     payload: AgentSettingsModel,
     settings_store: SettingsStore = Depends(get_settings_store),

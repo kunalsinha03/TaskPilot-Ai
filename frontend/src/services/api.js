@@ -70,6 +70,13 @@ export function approveTaskStep(taskId, { approved, note = '' }) {
   });
 }
 
+export function clarifyTask(taskId, answer) {
+  return request(`/api/tasks/${encodeURIComponent(taskId)}/clarify`, {
+    method: 'POST',
+    body: JSON.stringify({ answer }),
+  });
+}
+
 export function cancelTask(taskId) {
   return request(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, {
     method: 'POST',
