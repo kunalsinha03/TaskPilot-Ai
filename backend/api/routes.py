@@ -1,5 +1,6 @@
 """API route definitions for TaskPilot AI."""
 
+import os
 from datetime import datetime, timezone
 from secrets import token_urlsafe
 from typing import List, Optional
@@ -176,7 +177,10 @@ async def create_task(
     )
     created = store.create(record)
     store.append_log(created.id, PipelineStage.USER_INPUT.value, "Task submitted by user.")
-    background_tasks.add_task(runner.run_task, created.id)
+    if os.environ.get("VERCEL"):
+        runner.run_task(created.id)
+    else:
+        background_tasks.add_task(runner.run_task, created.id)
     return store.get(created.id) or created
 
 
@@ -232,7 +236,10 @@ async def approve_task_step(
             f"Human approved step '{step.title}'{note_suffix}.",
             level="success",
         )
-        background_tasks.add_task(runner.run_task, task.id)
+        if os.environ.get("VERCEL"):
+            runner.run_task(task.id)
+        else:
+            background_tasks.add_task(runner.run_task, task.id)
         return store.get(task.id) or task
 
     step.status = StepStatus.SKIPPED

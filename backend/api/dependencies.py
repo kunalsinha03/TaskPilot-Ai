@@ -1,5 +1,6 @@
 """Shared runtime service instances for FastAPI routes."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -13,29 +14,31 @@ from memory.store import TaskStore
 from tools.registry import ToolRegistry
 
 
+def _data_dir() -> Path:
+    if os.environ.get("VERCEL"):
+        return Path("/tmp/taskpilot_data")
+    return Path(ROOT_DIR) / "backend" / "data"
+
+
 @lru_cache
 def get_task_store() -> TaskStore:
-    data_path = Path(ROOT_DIR) / "backend" / "data" / "tasks.json"
-    return TaskStore(storage_path=data_path)
+    return TaskStore(storage_path=_data_dir() / "tasks.json")
 
 
 @lru_cache
 def get_memory_store() -> MemoryStore:
-    data_path = Path(ROOT_DIR) / "backend" / "data" / "memories.json"
-    return MemoryStore(storage_path=data_path, settings=get_settings())
+    return MemoryStore(storage_path=_data_dir() / "memories.json", settings=get_settings())
 
 
 @lru_cache
 def get_settings_store() -> SettingsStore:
     settings = get_settings()
-    data_path = Path(ROOT_DIR) / "backend" / "data" / "settings.json"
-    return SettingsStore(storage_path=data_path, default_model=settings.gemini_model)
+    return SettingsStore(storage_path=_data_dir() / "settings.json", default_model=settings.gemini_model)
 
 
 @lru_cache
 def get_oauth_store() -> OAuthTokenStore:
-    data_path = Path(ROOT_DIR) / "backend" / "data" / "oauth_tokens.json"
-    return OAuthTokenStore(storage_path=data_path)
+    return OAuthTokenStore(storage_path=_data_dir() / "oauth_tokens.json")
 
 
 @lru_cache
