@@ -68,7 +68,10 @@ export default function AnalyticsPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
+        <section
+          aria-label="Tool Invocation Distribution"
+          className="bg-[#202020] border border-[#343434] rounded-lg p-6"
+        >
           <h3 className="text-xs uppercase tracking-[0.15em] text-[#A6A29D] mb-4">
             Tool Invocation Distribution
           </h3>
@@ -94,9 +97,12 @@ export default function AnalyticsPage() {
               Tool usage charts will populate automatically once task steps execute.
             </p>
           )}
-        </div>
+        </section>
 
-        <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
+        <section
+          aria-label="Daily Activity Trends"
+          className="bg-[#202020] border border-[#343434] rounded-lg p-6"
+        >
           <h3 className="text-xs uppercase tracking-[0.15em] text-[#A6A29D] mb-4">
             Daily Activity Trends
           </h3>
@@ -135,7 +141,7 @@ export default function AnalyticsPage() {
               Daily task volume and completion trends will appear after your first runs.
             </p>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

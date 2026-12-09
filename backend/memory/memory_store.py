@@ -1,6 +1,7 @@
 """SQLite-backed AI memory store with relevance filtering and optional Supabase sync."""
 
 import json
+import logging
 import sqlite3
 import threading
 from enum import Enum
@@ -13,6 +14,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from agent.schemas import utc_now_iso
 from config import Settings
+
+logger = logging.getLogger("taskpilot.memory_store")
 
 
 class MemoryCategory(str, Enum):
@@ -100,8 +103,8 @@ class MemoryStore:
             for item in raw:
                 record = MemoryRecord.model_validate(item)
                 self._insert(record)
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            logger.warning("Legacy memories.json migration skipped: %s", exc)
 
     def _insert(self, record: MemoryRecord) -> None:
         self._conn.execute(
@@ -137,8 +140,8 @@ class MemoryStore:
                     },
                     json=record.model_dump(mode="json"),
                 )
-        except Exception:
-            pass
+        except httpx.HTTPError as exc:
+            logger.warning("Supabase memory sync skipped: %s", exc)
 
     def create(self, record: MemoryRecord) -> MemoryRecord:
         with self._lock:

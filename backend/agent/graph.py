@@ -1,6 +1,7 @@
 """LangGraph autonomous execution pipeline for TaskPilot AI."""
 
 import json
+import logging
 import time
 from typing import Any, Dict, List, Optional, TypedDict
 
@@ -19,6 +20,8 @@ from memory.settings_store import SettingsStore
 from memory.store import TaskStore
 from security import detect_prompt_injection, redact_secrets
 from tools.registry import ToolExecutionError, ToolRegistry
+
+logger = logging.getLogger("taskpilot.graph")
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -439,7 +442,8 @@ class AutonomousAgentRunner:
             created_dt = datetime.fromisoformat(task.created_at)
             elapsed_ms = int((datetime.now(timezone.utc) - created_dt).total_seconds() * 1000)
             task.duration_ms = max(1, elapsed_ms)
-        except Exception:
+        except ValueError as exc:
+            logger.warning("Could not calculate task duration: %s", exc)
             task.duration_ms = None
 
         self._store.update(task)

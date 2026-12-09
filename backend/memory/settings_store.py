@@ -1,12 +1,15 @@
 """Workspace governance, model defaults, and tool permission settings store."""
 
 import json
+import logging
 import os
 import threading
 from pathlib import Path
 from typing import Dict, Optional
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger("taskpilot.settings_store")
 
 
 class AgentSettingsModel(BaseModel):
@@ -44,8 +47,8 @@ class SettingsStore:
         try:
             raw = json.loads(self._storage_path.read_text(encoding="utf-8"))
             self._settings = AgentSettingsModel.model_validate(raw)
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            logger.warning("Could not load settings file, using defaults: %s", exc)
 
     def _save(self) -> None:
         if not self._storage_path:

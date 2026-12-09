@@ -1,6 +1,7 @@
 """SQLite-backed thread-safe persistent store for tasks, logs, and execution analytics."""
 
 import json
+import logging
 import sqlite3
 import threading
 from pathlib import Path
@@ -8,6 +9,8 @@ from typing import Dict, List, Optional
 
 from agent.schemas import LogEntry, TaskRecord, TaskStatus, utc_now_iso
 from security import redact_secrets
+
+logger = logging.getLogger("taskpilot.task_store")
 
 
 class TaskStore:
@@ -60,8 +63,8 @@ class TaskStore:
             for item in raw:
                 record = TaskRecord.model_validate(item)
                 self._upsert(record)
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            logger.warning("Legacy tasks.json migration skipped: %s", exc)
 
     def _upsert(self, task: TaskRecord) -> None:
         self._conn.execute(

@@ -1,12 +1,15 @@
 """Server-side storage for OAuth tokens (never exposed to frontend)."""
 
 import json
+import logging
 import os
 import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 import httpx
+
+logger = logging.getLogger("taskpilot.oauth_store")
 
 
 class OAuthTokenStore:
@@ -25,7 +28,8 @@ class OAuthTokenStore:
             return
         try:
             self._tokens = json.loads(self._storage_path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Could not load OAuth store, resetting state: %s", exc)
             self._tokens = {}
 
     def _save(self) -> None:
@@ -86,5 +90,6 @@ class OAuthTokenStore:
                 data = resp.json()
                 self.save_google_tokens(data)
                 return str(data.get("access_token", "")).strip() or None
-        except Exception:
+        except httpx.HTTPError as exc:
+            logger.warning("Failed to refresh Google OAuth token: %s", exc)
             return None

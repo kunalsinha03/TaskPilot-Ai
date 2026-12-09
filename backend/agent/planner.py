@@ -1,6 +1,7 @@
 """Gemini-powered task understanding, structured planning, and result verification."""
 
 import json
+import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -8,7 +9,6 @@ import httpx
 from pydantic import BaseModel, Field
 
 from agent.gemini_client import GeminiCallError, generate_with_gemini_retry
-
 from agent.schemas import (
     ExecutionStep,
     StepStatus,
@@ -17,6 +17,8 @@ from agent.schemas import (
     VerificationResult,
 )
 from config import Settings, get_settings
+
+logger = logging.getLogger("taskpilot.planner")
 
 
 class PlannerError(Exception):
@@ -94,7 +96,8 @@ class GeminiPlanner:
                     available = any(
                         m == target_model or m.startswith(f"{target_model}:") for m in models
                     )
-        except Exception:
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.debug("Local Ollama check unavailable: %s", exc)
             available = False
 
         self._ollama_cache[cache_key] = (now, available)
@@ -362,8 +365,8 @@ class GeminiPlanner:
                         ),
                         parsed.final_output,
                     )
-            except Exception:
-                pass
+            except (GeminiCallError, ValueError) as exc:
+                logger.warning("Gemini verification fallback triggered: %s", exc)
 
         summary = f"All {len(completed_steps)} planned steps completed and verified."
         output_sections = [f"## Completed: {plan.objective_summary}", ""]

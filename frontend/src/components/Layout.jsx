@@ -38,7 +38,7 @@ export default function Layout() {
         <div>
           <div className="px-6 py-6 border-b border-[#343434]">
             <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-[#FF805C]" />
+              <span aria-hidden="true" className="inline-flex h-2.5 w-2.5 rounded-full bg-[#FF805C]" />
               <span className="text-xs uppercase tracking-[0.2em] text-[#A6A29D]">
                 Autonomous Platform
               </span>
@@ -69,6 +69,7 @@ export default function Layout() {
                   <>
                     <Icon
                       size={16}
+                      aria-hidden="true"
                       className={isActive ? 'text-[#FF805C]' : 'text-[#A6A29D]'}
                     />
                     <span>{label}</span>
@@ -85,7 +86,7 @@ export default function Layout() {
         >
           <div className="flex items-center justify-between text-xs">
             <span className="text-[#A6A29D] flex items-center gap-1.5">
-              <Activity size={13} />
+              <Activity size={13} aria-hidden="true" />
               Engine Status
             </span>
             {loading ? (
@@ -94,7 +95,7 @@ export default function Layout() {
               <span className="text-[#FF805C]">Offline</span>
             ) : (
               <span className="text-[#79C99E] flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#79C99E]" />
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#79C99E]" />
                 {health?.status === 'ok' ? 'Connected' : 'Ready'}
               </span>
             )}

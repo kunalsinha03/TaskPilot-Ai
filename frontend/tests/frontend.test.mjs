@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FRONTEND_DIR = path.resolve(__dirname, '..');
+
+test('App.jsx defines all 8 required routes', () => {
+  const appSource = fs.readFileSync(path.join(FRONTEND_DIR, 'src/App.jsx'), 'utf8');
+  for (const route of ['workspace', 'workflow', 'tools', 'history', 'memory', 'analytics', 'settings']) {
+    assert.ok(appSource.includes(`path="${route}"`), `Missing route: ${route}`);
+  }
+  assert.ok(appSource.includes('<Route index element={<DashboardPage />} />'));
+});
+
+test('Design tokens preserve Section 9 editorial palette', () => {
+  const css = fs.readFileSync(path.join(FRONTEND_DIR, 'src/styles/index.css'), 'utf8');
+  for (const hex of ['#111111', '#191919', '#202020', '#FF805C', '#FFAA80', '#F5F3EF', '#A6A29D', '#343434', '#79C99E']) {
+    assert.ok(css.includes(hex), `Missing palette token: ${hex}`);
+  }
+});
+
+test('Layout includes skip-to-content link and primary navigation landmark', () => {
+  const layout = fs.readFileSync(path.join(FRONTEND_DIR, 'src/components/Layout.jsx'), 'utf8');
+  assert.ok(layout.includes('href="#main-content"'));
+  assert.ok(layout.includes('id="main-content"'));
+  assert.ok(layout.includes('aria-label="Primary navigation"'));
+});
+
+test('Frontend api.js never references secret backend env keys', () => {
+  const apiSource = fs.readFileSync(path.join(FRONTEND_DIR, 'src/services/api.js'), 'utf8');
+  assert.ok(!apiSource.includes('GEMINI_API_KEY'));
+  assert.ok(!apiSource.includes('GITHUB_TOKEN'));
+  assert.ok(!apiSource.includes('GOOGLE_CLIENT_SECRET'));
+});

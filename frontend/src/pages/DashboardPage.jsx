@@ -48,7 +48,7 @@ export default function DashboardPage() {
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#FF805C] text-[#111111] text-sm font-medium hover:bg-[#FFAA80] transition-colors"
           >
             New Autonomous Task
-            <ArrowUpRight size={16} />
+            <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
         }
       />
@@ -116,7 +116,7 @@ export default function DashboardPage() {
 
         <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
           <h3 className="text-sm font-medium text-[#F5F3EF]">Quick Actions</h3>
-          <div className="mt-4 space-y-2">
+          <nav aria-label="Quick actions" className="mt-4 space-y-2">
             <Link
               to="/workspace"
               className="block px-3.5 py-2.5 rounded-md bg-[#191919] border border-[#343434] text-sm text-[#F5F3EF] hover:border-[#FF805C] transition-colors"
@@ -141,7 +141,7 @@ export default function DashboardPage() {
             >
               Configure API & Approvals
             </Link>
-          </div>
+          </nav>
         </div>
       </section>
     </div>
