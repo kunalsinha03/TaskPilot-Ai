@@ -70,7 +70,7 @@ export default function WorkflowPage() {
         </div>
       )}
 
-      <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
+      <section aria-label="Execution Pipeline Stages" className="bg-[#202020] border border-[#343434] rounded-lg p-6">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {PIPELINE_STAGES.map((stage, index) => {
             const isCurrent = index === currentIdx;
@@ -78,6 +78,7 @@ export default function WorkflowPage() {
             return (
               <div
                 key={stage}
+                aria-current={isCurrent ? 'step' : undefined}
                 className={`p-4 rounded-md bg-[#191919] border ${
                   isCurrent
                     ? 'border-[#FF805C]'
@@ -106,10 +107,10 @@ export default function WorkflowPage() {
             );
           })}
         </div>
-      </div>
+      </section>
 
       {latestTask?.plan?.steps?.length > 0 && (
-        <div className="mt-6 bg-[#202020] border border-[#343434] rounded-lg p-6">
+        <section aria-label="Tool Connections for Latest Plan" className="mt-6 bg-[#202020] border border-[#343434] rounded-lg p-6">
           <h3 className="text-xs uppercase tracking-[0.15em] text-[#A6A29D] mb-4">
             Tool Connections for Latest Plan
           </h3>
@@ -129,7 +130,7 @@ export default function WorkflowPage() {
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

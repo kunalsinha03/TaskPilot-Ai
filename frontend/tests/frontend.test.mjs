@@ -51,3 +51,10 @@ test('Interactive inputs and controls include accessible labels', () => {
   assert.ok(memory.includes('aria-pressed={category === item.value}'));
   assert.ok(settings.includes('htmlFor="settings-require-approval"'));
 });
+
+test('HTML includes meta description and Workflow marks current step', () => {
+  const html = fs.readFileSync(path.join(FRONTEND_DIR, 'index.html'), 'utf8');
+  const workflow = fs.readFileSync(path.join(FRONTEND_DIR, 'src/pages/WorkflowPage.jsx'), 'utf8');
+  assert.ok(html.includes('name="description"'));
+  assert.ok(workflow.includes("aria-current={isCurrent ? 'step' : undefined}"));
+});

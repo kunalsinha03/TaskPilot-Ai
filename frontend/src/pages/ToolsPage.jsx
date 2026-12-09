@@ -135,6 +135,7 @@ export default function ToolsPage() {
                   <button
                     type="button"
                     disabled={isTesting}
+                    aria-label={`Test connection for ${tool.display_name}`}
                     onClick={() => handleTest(tool.name)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#191919] border border-[#343434] text-xs text-[#F5F3EF] hover:border-[#FF805C] disabled:opacity-50 transition-colors"
                   >
