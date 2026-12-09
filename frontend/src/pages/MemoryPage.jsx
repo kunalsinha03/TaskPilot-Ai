@@ -14,6 +14,7 @@ const CATEGORIES = [
 
 export default function MemoryPage() {
   const [memories, setMemories] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState('');
   const [search, setSearch] = useState('');
   const [title, setTitle] = useState('');
@@ -24,12 +25,15 @@ export default function MemoryPage() {
   const [error, setError] = useState(null);
 
   async function loadMemories() {
+    setLoading(true);
     try {
       const data = await fetchMemories({ category, search });
       setMemories(data);
       setError(null);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -82,7 +86,7 @@ export default function MemoryPage() {
       />
 
       {error && (
-        <p className="mb-4 text-sm text-[#FF805C]">{error}</p>
+        <p role="alert" className="mb-4 text-sm text-[#FF805C]">{error}</p>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -123,8 +127,12 @@ export default function MemoryPage() {
             ))}
           </div>
 
-          <div className="space-y-3">
-            {memories.length === 0 ? (
+          <section aria-label="Saved Memories" aria-busy={loading} className="space-y-3">
+            {loading ? (
+              <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
+                <p className="text-sm text-[#A6A29D]">Loading saved memories...</p>
+              </div>
+            ) : memories.length === 0 ? (
               <div className="bg-[#202020] border border-[#343434] rounded-lg p-6">
                 <p className="text-sm text-[#A6A29D]">
                   No memories stored yet. Add persistent preferences on the right, or complete tasks in AI Workspace to automatically record verified summaries.
@@ -151,7 +159,7 @@ export default function MemoryPage() {
                       aria-label={`Delete ${mem.title}`}
                       className="p-1.5 rounded text-[#A6A29D] hover:text-[#FF805C] hover:bg-[#191919] transition-colors"
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={15} aria-hidden="true" />
                     </button>
                   </div>
 
@@ -182,7 +190,7 @@ export default function MemoryPage() {
                 </div>
               ))
             )}
-          </div>
+          </section>
         </div>
 
         <form
@@ -250,7 +258,7 @@ export default function MemoryPage() {
             disabled={!title.trim() || !content.trim() || saving}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#FF805C] text-[#111111] text-sm font-medium hover:bg-[#FFAA80] disabled:opacity-40 transition-colors"
           >
-            <Plus size={15} />
+            <Plus size={15} aria-hidden="true" />
             {saving ? 'Saving...' : 'Save Memory'}
           </button>
         </form>

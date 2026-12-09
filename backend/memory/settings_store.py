@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -13,16 +13,16 @@ logger = logging.getLogger("taskpilot.settings_store")
 
 
 class AgentSettingsModel(BaseModel):
-    ai_provider: str = "auto"
-    ollama_model: str = "qwen3:4b"
-    gemini_model: str = "gemini-3.5-flash-lite"
+    ai_provider: Literal["auto", "gemini", "ollama"] = "auto"
+    ollama_model: str = Field(default="qwen3:4b", min_length=1, max_length=100)
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=1, max_length=100)
     temperature: float = Field(default=0.2, ge=0.0, le=1.0)
     max_retries: int = Field(default=2, ge=0, le=5)
     require_approval_for_external_writes: bool = True
     notify_on_completion: bool = True
     notify_on_approval_needed: bool = True
-    operator_name: str = "Operator"
-    workspace_label: str = "TaskPilot Primary"
+    operator_name: str = Field(default="Operator", min_length=1, max_length=100)
+    workspace_label: str = Field(default="TaskPilot Primary", min_length=1, max_length=100)
     disabled_tools: Dict[str, bool] = Field(default_factory=dict)
     approval_overrides: Dict[str, bool] = Field(default_factory=dict)
 

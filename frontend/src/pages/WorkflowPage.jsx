@@ -71,12 +71,12 @@ export default function WorkflowPage() {
       )}
 
       <section aria-label="Execution Pipeline Stages" className="bg-[#202020] border border-[#343434] rounded-lg p-6">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <ol className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {PIPELINE_STAGES.map((stage, index) => {
             const isCurrent = index === currentIdx;
             const isPassed = currentIdx > index;
             return (
-              <div
+              <li
                 key={stage}
                 aria-current={isCurrent ? 'step' : undefined}
                 className={`p-4 rounded-md bg-[#191919] border ${
@@ -103,10 +103,10 @@ export default function WorkflowPage() {
                   )}
                 </div>
                 <p className="mt-1.5 text-sm font-medium text-[#F5F3EF]">{stage}</p>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ol>
       </section>
 
       {latestTask?.plan?.steps?.length > 0 && (

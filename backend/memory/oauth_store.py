@@ -38,6 +38,10 @@ class OAuthTokenStore:
         self._storage_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self._storage_path.with_suffix(".tmp")
         tmp_path.write_text(json.dumps(self._tokens, indent=2), encoding="utf-8")
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
         os.replace(tmp_path, self._storage_path)
 
     def create_state(self, state: str) -> None:

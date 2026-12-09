@@ -9,6 +9,7 @@ import { fetchAnalytics, fetchTasks } from '../services/api';
 export default function DashboardPage() {
   const [analytics, setAnalytics] = useState(null);
   const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -22,6 +23,8 @@ export default function DashboardPage() {
         }
       } catch {
         // Leave empty fallback state if backend is offline
+      } finally {
+        if (active) setLoading(false);
       }
     }
 
@@ -53,7 +56,7 @@ export default function DashboardPage() {
         }
       />
 
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <section aria-label="Key Execution Metrics" aria-busy={loading} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <MetricCard
           label="Total Tasks"
           value={analytics ? String(analytics.total_tasks) : '0'}
@@ -81,7 +84,7 @@ export default function DashboardPage() {
         />
       </section>
 
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <section aria-label="Recent Tasks and Quick Actions" className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-[#202020] border border-[#343434] rounded-lg p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-medium text-[#F5F3EF]">Recent Tasks</h3>

@@ -58,3 +58,38 @@ test('HTML includes meta description and Workflow marks current step', () => {
   assert.ok(html.includes('name="description"'));
   assert.ok(workflow.includes("aria-current={isCurrent ? 'step' : undefined}"));
 });
+
+test('CSS supports prefers-reduced-motion accessibility', () => {
+  const css = fs.readFileSync(path.join(FRONTEND_DIR, 'src/styles/index.css'), 'utf8');
+  assert.ok(css.includes('prefers-reduced-motion: reduce'));
+});
+
+test('Error banners across pages use role="alert"', () => {
+  for (const page of ['WorkspacePage.jsx', 'ToolsPage.jsx', 'MemoryPage.jsx', 'HistoryPage.jsx', 'SettingsPage.jsx']) {
+    const src = fs.readFileSync(path.join(FRONTEND_DIR, 'src/pages', page), 'utf8');
+    assert.ok(src.includes('role="alert"'), `${page} missing role="alert"`);
+  }
+});
+
+test('Data-fetching pages include aria-busy loading states', () => {
+  for (const page of ['DashboardPage.jsx', 'HistoryPage.jsx', 'MemoryPage.jsx', 'ToolsPage.jsx']) {
+    const src = fs.readFileSync(path.join(FRONTEND_DIR, 'src/pages', page), 'utf8');
+    assert.ok(src.includes('aria-busy'), `${page} missing aria-busy`);
+  }
+});
+
+test('Workflow pipeline uses semantic ordered list', () => {
+  const workflow = fs.readFileSync(path.join(FRONTEND_DIR, 'src/pages/WorkflowPage.jsx'), 'utf8');
+  assert.ok(workflow.includes('<ol'));
+  assert.ok(workflow.includes('<li'));
+});
+
+test('Deployment configs define security headers', () => {
+  const rootDir = path.resolve(FRONTEND_DIR, '..');
+  const vercel = fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8');
+  const netlify = fs.readFileSync(path.join(rootDir, 'netlify.toml'), 'utf8');
+  for (const header of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Permissions-Policy']) {
+    assert.ok(vercel.includes(header), `vercel.json missing ${header}`);
+    assert.ok(netlify.includes(header), `netlify.toml missing ${header}`);
+  }
+});

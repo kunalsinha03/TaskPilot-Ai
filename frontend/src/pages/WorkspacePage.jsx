@@ -170,8 +170,11 @@ export default function WorkspacePage() {
       />
 
       {error && (
-        <div className="mb-6 p-4 rounded-md bg-red-500/10 border border-red-500/40 text-sm text-red-300 flex items-start gap-2.5">
-          <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+        <div
+          role="alert"
+          className="mb-6 p-4 rounded-md bg-red-500/10 border border-red-500/40 text-sm text-red-300 flex items-start gap-2.5"
+        >
+          <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
       )}
@@ -179,10 +182,11 @@ export default function WorkspacePage() {
       {task?.status === 'awaiting_clarification' && task?.clarification_question && (
         <form
           onSubmit={handleClarify}
+          aria-label="Clarification Request"
           className="mb-6 p-5 rounded-lg bg-[#202020] border border-[#FFAA80] space-y-3"
         >
           <div className="flex items-start gap-3">
-            <HelpCircle size={20} className="text-[#FFAA80] shrink-0 mt-0.5" />
+            <HelpCircle size={20} aria-hidden="true" className="text-[#FFAA80] shrink-0 mt-0.5" />
             <div>
               <p className="text-xs uppercase tracking-[0.15em] text-[#FFAA80]">
                 Clarification Needed
@@ -211,9 +215,12 @@ export default function WorkspacePage() {
       )}
 
       {pendingStep && (
-        <div className="mb-6 p-5 rounded-lg bg-[#202020] border border-[#FF805C] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <section
+          aria-label="Human Approval Request"
+          className="mb-6 p-5 rounded-lg bg-[#202020] border border-[#FF805C] flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+        >
           <div className="flex items-start gap-3">
-            <ShieldAlert size={20} className="text-[#FF805C] shrink-0 mt-0.5" />
+            <ShieldAlert size={20} aria-hidden="true" className="text-[#FF805C] shrink-0 mt-0.5" />
             <div>
               <p className="text-xs uppercase tracking-[0.15em] text-[#FF805C]">
                 Human Approval Required
@@ -242,7 +249,7 @@ export default function WorkspacePage() {
               Approve & Continue
             </button>
           </div>
-        </div>
+        </section>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -305,7 +312,7 @@ export default function WorkspacePage() {
                   disabled={!objective.trim() || submitting}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#FF805C] text-[#111111] text-sm font-medium hover:bg-[#FFAA80] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
-                  <Play size={15} />
+                  <Play size={15} aria-hidden="true" />
                   {submitting ? 'Launching...' : 'Plan & Execute'}
                 </button>
               </div>
@@ -392,9 +399,9 @@ export default function WorkspacePage() {
                 <div className="mt-2 space-y-1.5">
                   <div className="flex items-center gap-2 text-sm">
                     {task.verification.passed ? (
-                      <CheckCircle2 size={16} className="text-[#79C99E]" />
+                      <CheckCircle2 size={16} aria-hidden="true" className="text-[#79C99E]" />
                     ) : (
-                      <XCircle size={16} className="text-red-400" />
+                      <XCircle size={16} aria-hidden="true" className="text-red-400" />
                     )}
                     <span className="text-[#F5F3EF]">
                       {task.verification.passed ? 'Verified' : 'Failed Verification'} (

@@ -7,12 +7,14 @@ import { fetchTasks } from '../services/api';
 
 export default function HistoryPage() {
   const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
     fetchTasks({ status: statusFilter, search })
       .then((data) => {
         if (active) {
@@ -22,6 +24,9 @@ export default function HistoryPage() {
       })
       .catch((err) => {
         if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -37,7 +42,7 @@ export default function HistoryPage() {
       />
 
       {error && (
-        <p className="mb-4 text-sm text-[#FF805C]">
+        <p role="alert" className="mb-4 text-sm text-[#FF805C]">
           Could not load task history: {error}
         </p>
       )}
@@ -73,8 +78,14 @@ export default function HistoryPage() {
         </select>
       </div>
 
-      <div className="bg-[#202020] border border-[#343434] rounded-lg divide-y divide-[#343434]">
-        {tasks.length === 0 ? (
+      <section
+        aria-label="Task History List"
+        aria-busy={loading}
+        className="bg-[#202020] border border-[#343434] rounded-lg divide-y divide-[#343434]"
+      >
+        {loading ? (
+          <p className="p-6 text-sm text-[#A6A29D]">Loading task history...</p>
+        ) : tasks.length === 0 ? (
           <p className="p-6 text-sm text-[#A6A29D]">
             No matching task executions found.
           </p>
@@ -104,7 +115,7 @@ export default function HistoryPage() {
             </Link>
           ))
         )}
-      </div>
+      </section>
     </div>
   );
 }

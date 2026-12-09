@@ -76,6 +76,8 @@ async def test_tool_connection(
     registry: ToolRegistry = Depends(get_tool_registry),
 ) -> ToolTestResult:
     """Execute a live connectivity/capability test for a specific integration."""
+    if not tool_name.replace("_", "").isalnum() or len(tool_name) > 50:
+        raise HTTPException(status_code=400, detail="Invalid tool name format.")
     try:
         return registry.test_connection(tool_name)
     except ToolExecutionError as exc:

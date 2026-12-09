@@ -25,7 +25,18 @@ FORBIDDEN_IMPORTS = {
     "pathlib",
     "multiprocessing",
 }
-FORBIDDEN_CALLS = {"eval", "exec", "compile", "__import__", "system", "popen"}
+FORBIDDEN_CALLS = {
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
+    "system",
+    "popen",
+    "globals",
+    "locals",
+    "vars",
+    "breakpoint",
+}
 
 
 def get_workspace_root() -> Path:
